@@ -6,7 +6,6 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from moodmentor.admin.service import AdminService
 from moodmentor.api.admin_schemas import CreateSupportTicketRequest, SupportTicketResponse
 from moodmentor.api.dependencies import enforce_rate_limit, get_current_user
 from moodmentor.api.schemas import (
@@ -191,6 +190,8 @@ def submit_support_ticket(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ) -> SupportTicketResponse:
+    from moodmentor.admin.service import AdminService
+
     ticket = AdminService(db).create_support_ticket(
         user=current_user,
         category=payload.category,

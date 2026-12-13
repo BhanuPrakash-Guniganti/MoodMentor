@@ -43,12 +43,6 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=72)
 
 
-class TokenResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-    expires_in: int
-
-
 class UserResponse(BaseModel):
     id: str
     email: EmailStr
@@ -58,6 +52,13 @@ class UserResponse(BaseModel):
     preferred_categories: list[str]
     account_status: str
     role: Literal["user", "admin"] = "user"
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    user: UserResponse | None = None
 
 
 class UpdatePreferencesRequest(BaseModel):

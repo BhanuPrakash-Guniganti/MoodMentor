@@ -64,11 +64,15 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db_session)) ->
 )
 def login(payload: LoginRequest, db: Session = Depends(get_db_session)) -> TokenResponse:
     service = AuthService(db)
-    _, token, expires_in = service.authenticate_user(
+    user, token, expires_in = service.authenticate_user(
         email=payload.email,
         password=payload.password,
     )
-    return TokenResponse(access_token=token, expires_in=expires_in)
+    return TokenResponse(
+        access_token=token,
+        expires_in=expires_in,
+        user=_to_user_response(user),
+    )
 
 
 @router.post(

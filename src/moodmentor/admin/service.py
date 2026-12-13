@@ -8,17 +8,26 @@ import re
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from moodmentor import __version__
 from moodmentor.config import get_settings
+from moodmentor.constants import (
+    EKMAN_LABELS,
+    VALID_ACCOUNT_STATUSES,
+    VALID_FEEDBACK_CATEGORIES,
+    VALID_FEEDBACK_STATUSES,
+    VALID_RECOMMENDATION_CATEGORIES,
+)
 from moodmentor.database.connection import check_database_health
 from moodmentor.database.models import (
     AdminAuditLog,
     EmotionLog,
+    JournalEntry,
     ManagedRecommendation,
     Recommendation,
     RecommendationFeedback,
@@ -31,40 +40,16 @@ from moodmentor.database.repositories import (
     RecommendationRepository,
     UserRepository,
 )
-from moodmentor.emotion.model_loader import EKMAN_LABELS, resolve_model_source
+from moodmentor.emotion.model_registry import resolve_model_root, resolve_model_source
 from moodmentor.exceptions import (
     ConflictError,
     ModelUnavailableError,
     NotFoundError,
     ValidationError,
 )
-from moodmentor.recommendations.recommendation_catalog import RecommendationCategory
 
-VALID_ACCOUNT_STATUSES = frozenset({"active", "inactive", "suspended"})
-VALID_FEEDBACK_STATUSES = frozenset({"pending", "under_review", "resolved", "rejected"})
-VALID_FEEDBACK_CATEGORIES = frozenset(
-    {
-        "incorrect_emotion_detection",
-        "irrelevant_recommendation",
-        "recommendation_quality",
-        "application_bug",
-        "file_upload_issue",
-        "general_suggestion",
-        "other",
-    }
-)
-VALID_RECOMMENDATION_CATEGORIES: tuple[RecommendationCategory, ...] = (
-    "breathing",
-    "journaling",
-    "mindfulness",
-    "short_break",
-    "gentle_activity",
-    "reflective_writing",
-    "positive_activity",
-    "social_connection",
-    "human_support",
-    "general_check_in",
-)
+_EVAL_CACHE_LOCK = Lock()
+_EVAL_REPORT_CACHE: dict[tuple[str, tuple[float | None, ...]], dict[str, Any]] = {}
 _CATALOG_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{2,63}$")
 
 
@@ -127,26 +112,48 @@ class AdminService:
             fb_filters.append(RecommendationFeedback.created_at <= ed)
             ticket_filters.append(SupportTicket.created_at <= ed)
 
-        users = list(self.session.scalars(select(User).where(*user_filters)).all())
-        logs = list(self.session.scalars(select(EmotionLog).where(*log_filters)).all())
-        recs = list(self.session.scalars(select(Recommendation).where(*rec_filters)).all())
-        fbs = list(self.session.scalars(select(RecommendationFeedback).where(*fb_filters)).all())
-        tickets = list(self.session.scalars(select(SupportTicket).where(*ticket_filters)).all())
+        user_rows = self.session.execute(
+            select(User.account_status, User.created_at).where(*user_filters)
+        ).all()
+        log_rows = self.session.execute(
+            select(
+                EmotionLog.sentiment_label,
+                EmotionLog.predicted_emotions,
+                EmotionLog.created_at,
+                JournalEntry.source_type,
+            )
+            .outerjoin(JournalEntry, EmotionLog.entry_id == JournalEntry.id)
+            .where(*log_filters)
+        ).all()
+        rec_rows = self.session.execute(
+            select(Recommendation.category, func.count(Recommendation.id))
+            .where(*rec_filters)
+            .group_by(Recommendation.category)
+        ).all()
+        fb_rows = self.session.execute(
+            select(
+                RecommendationFeedback.admin_status,
+                RecommendationFeedback.status,
+                func.count(RecommendationFeedback.id),
+            )
+            .where(*fb_filters)
+            .group_by(RecommendationFeedback.admin_status, RecommendationFeedback.status)
+        ).all()
+        ticket_rows = self.session.execute(
+            select(SupportTicket.status, func.count(SupportTicket.id))
+            .where(*ticket_filters)
+            .group_by(SupportTicket.status)
+        ).all()
 
-        # Include source_type counts from JournalEntry if linked
-        entry_ids = [log.entry_id for log in logs if log.entry_id]
-        source_counts: Counter[str] = Counter()
-        if entry_ids:
-            from moodmentor.database.models import JournalEntry
-
-            entry_rows = self.session.execute(
-                select(JournalEntry.source_type).where(JournalEntry.id.in_(entry_ids))
-            ).all()
-            for (stype,) in entry_rows:
-                source_counts[str(stype)] += 1
-
-        active_users = sum(1 for u in users if u.account_status == "active")
-        inactive_or_suspended = sum(1 for u in users if u.account_status != "active")
+        active_users = 0
+        inactive_or_suspended = 0
+        reg_trend: Counter[str] = Counter()
+        for account_status, created_at in user_rows:
+            if account_status == "active":
+                active_users += 1
+            else:
+                inactive_or_suspended += 1
+            reg_trend[_iso_day(created_at)] += 1
 
         sentiment_counts: dict[str, int] = {"positive": 0, "neutral": 0, "negative": 0}
         ekman_counts: dict[str, int] = {lbl: 0 for lbl in EKMAN_LABELS}
@@ -154,43 +161,46 @@ class AdminService:
         daily_activity: Counter[str] = Counter()
         weekly_activity: Counter[str] = Counter()
         monthly_activity: Counter[str] = Counter()
+        source_counts: Counter[str] = Counter()
 
-        for log in logs:
-            s_lbl = str(log.sentiment_label).lower()
+        for sentiment_label, predicted_emotions, created_at, stype in log_rows:
+            s_lbl = str(sentiment_label).lower()
             sentiment_counts[s_lbl] = sentiment_counts.get(s_lbl, 0) + 1
-            for emo in log.predicted_emotions or []:
+            for emo in predicted_emotions or []:
                 lbl = str(emo.get("label", "")).lower()
                 if lbl in ekman_counts:
                     ekman_counts[lbl] += 1
                 elif lbl:
                     extra_emotion_counts[lbl] += 1
-            daily_activity[_iso_day(log.created_at)] += 1
-            weekly_activity[_iso_week(log.created_at)] += 1
-            monthly_activity[_iso_month(log.created_at)] += 1
+            daily_activity[_iso_day(created_at)] += 1
+            weekly_activity[_iso_week(created_at)] += 1
+            monthly_activity[_iso_month(created_at)] += 1
+            if stype is not None:
+                source_counts[str(stype)] += 1
 
-        reg_trend: Counter[str] = Counter()
-        for u in users:
-            reg_trend[_iso_day(u.created_at)] += 1
-
-        rec_cat_counts: Counter[str] = Counter()
-        for r in recs:
-            rec_cat_counts[r.category] += 1
+        rec_cat_counts = {str(cat): int(cnt) for cat, cnt in rec_rows}
+        total_recs = sum(rec_cat_counts.values())
 
         fb_status_counts: Counter[str] = Counter()
         fb_rating_counts: Counter[str] = Counter()
-        for fb in fbs:
-            fb_status_counts[fb.admin_status] += 1
-            fb_rating_counts[fb.status] += 1
-        for t in tickets:
-            fb_status_counts[t.status] += 1
+        total_fb_items = 0
+        for admin_status, rating_status, cnt in fb_rows:
+            c_int = int(cnt)
+            total_fb_items += c_int
+            fb_status_counts[admin_status] += c_int
+            fb_rating_counts[rating_status] += c_int
+        for ticket_status, cnt in ticket_rows:
+            c_int = int(cnt)
+            total_fb_items += c_int
+            fb_status_counts[ticket_status] += c_int
 
         return {
-            "total_users": len(users),
+            "total_users": len(user_rows),
             "active_users": active_users,
             "inactive_or_suspended_users": inactive_or_suspended,
-            "total_analyses": len(logs),
-            "total_recommendations": len(recs),
-            "total_feedback": len(fbs) + len(tickets),
+            "total_analyses": len(log_rows),
+            "total_recommendations": total_recs,
+            "total_feedback": total_fb_items,
             "sentiment_counts": sentiment_counts,
             "ekman_emotion_counts": ekman_counts,
             "extra_emotion_counts": dict(extra_emotion_counts),
@@ -229,23 +239,28 @@ class AdminService:
         if model_name:
             filters.append(EmotionLog.model_name == model_name.strip().lower())
 
-        logs = list(
-            self.session.scalars(
-                select(EmotionLog).where(*filters).order_by(EmotionLog.created_at.asc())
-            ).all()
-        )
+        raw_logs = self.session.execute(
+            select(
+                EmotionLog.sentiment_label,
+                EmotionLog.model_name,
+                EmotionLog.predicted_emotions,
+                EmotionLog.created_at,
+            )
+            .where(*filters)
+            .order_by(EmotionLog.created_at.asc())
+        ).all()
         if emotion:
             target = emotion.strip().lower()
-            logs = [
+            raw_logs = [
                 row
-                for row in logs
+                for row in raw_logs
                 if any(
                     str(e.get("label", "")).lower() == target
-                    for e in (row.predicted_emotions or [])
+                    for e in (row[2] or [])
                 )
             ]
 
-        total = len(logs)
+        total = len(raw_logs)
         sentiment_counts: dict[str, int] = {"positive": 0, "neutral": 0, "negative": 0}
         ekman_counts: dict[str, int] = {lbl: 0 for lbl in EKMAN_LABELS}
         extra_emotion_counts: Counter[str] = Counter()
@@ -255,24 +270,24 @@ class AdminService:
         )
         monthly_trends: Counter[str] = Counter()
 
-        for log in logs:
-            s_lbl = str(log.sentiment_label).lower()
+        for sentiment_label, model_used, predicted_emotions, created_at in raw_logs:
+            s_lbl = str(sentiment_label).lower()
             sentiment_counts[s_lbl] = sentiment_counts.get(s_lbl, 0) + 1
-            model_counts[log.model_name] += 1
+            model_counts[model_used] += 1
 
-            for emo in log.predicted_emotions or []:
+            for emo in predicted_emotions or []:
                 lbl = str(emo.get("label", "")).lower()
                 if lbl in ekman_counts:
                     ekman_counts[lbl] += 1
                 elif lbl:
                     extra_emotion_counts[lbl] += 1
 
-            day_key = _iso_day(log.created_at)
+            day_key = _iso_day(created_at)
             daily_trends[day_key]["period"] = day_key
             daily_trends[day_key]["count"] += 1
             if s_lbl in daily_trends[day_key]:
                 daily_trends[day_key][s_lbl] += 1
-            monthly_trends[_iso_month(log.created_at)] += 1
+            monthly_trends[_iso_month(created_at)] += 1
 
         def _pct(count: int) -> float:
             return round((count / total) * 100.0, 2) if total > 0 else 0.0
@@ -317,19 +332,26 @@ class AdminService:
         if end_date is not None:
             filters.append(User.created_at <= _ensure_utc(end_date))
 
-        users = list(
-            self.session.scalars(
-                select(User).where(*filters).order_by(User.created_at.desc())
-            ).all()
-        )
         if search:
             needle = search.strip().lower()
-            users = [
-                u for u in users if needle in u.email.lower() or needle in u.id.lower()
-            ]
+            if needle:
+                filters.append(
+                    or_(
+                        func.lower(User.email).contains(needle),
+                        func.lower(User.id).contains(needle),
+                    )
+                )
 
-        total = len(users)
-        page = users[offset : offset + limit]
+        total = int(self.session.scalar(select(func.count(User.id)).where(*filters)) or 0)
+        page = list(
+            self.session.scalars(
+                select(User)
+                .where(*filters)
+                .order_by(User.created_at.desc())
+                .offset(offset)
+                .limit(limit)
+            ).all()
+        )
         user_ids = [u.id for u in page]
         analysis_counts: dict[str, int] = {}
         if user_ids:
@@ -360,12 +382,13 @@ class AdminService:
         if user is None:
             raise NotFoundError("User not found.")
 
-        logs = list(
-            self.session.scalars(
-                select(EmotionLog).where(EmotionLog.user_id == user.id)
-            ).all()
-        )
-        sentiment_counts: Counter[str] = Counter(log.sentiment_label for log in logs)
+        sent_rows = self.session.execute(
+            select(EmotionLog.sentiment_label, func.count(EmotionLog.id))
+            .where(EmotionLog.user_id == user.id)
+            .group_by(EmotionLog.sentiment_label)
+        ).all()
+        sentiment_counts = {str(lbl): int(cnt) for lbl, cnt in sent_rows}
+        analysis_count = sum(sentiment_counts.values())
         rec_count = int(
             self.session.scalar(
                 select(func.count(Recommendation.id)).where(Recommendation.user_id == user.id)
@@ -390,10 +413,10 @@ class AdminService:
             "consent_store_text": user.consent_store_text,
             "consent_analytics": user.consent_analytics,
             "preferred_categories": list(user.preferred_categories or []),
-            "analysis_count": len(logs),
+            "analysis_count": analysis_count,
             "recommendation_count": rec_count,
             "feedback_count": fb_count,
-            "sentiment_counts": dict(sentiment_counts),
+            "sentiment_counts": sentiment_counts,
         }
 
     def update_user_status(
@@ -851,25 +874,15 @@ class AdminService:
     # ------------------------------------------------------------------
 
     def get_model_monitoring(self) -> dict[str, Any]:
+        from moodmentor.preprocessing.lemmatizer import is_spacy_model_available
+        from moodmentor.sentiment.vader_analyzer import is_vader_available
+
         settings = get_settings()
-        model_dir = Path(settings.model_path)
+        model_dir = resolve_model_root(Path(settings.model_path))
 
-        # Runtime availability probes (never downloads or mutates weights)
-        vader_ok = True
-        try:
-            from moodmentor.sentiment.vader_analyzer import get_vader_analyzer
-
-            get_vader_analyzer()
-        except Exception:
-            vader_ok = False
-
-        spacy_ok = True
-        try:
-            from moodmentor.preprocessing.lemmatizer import load_spacy_model
-
-            load_spacy_model(settings.spacy_model)
-        except Exception:
-            spacy_ok = False
+        # Lightweight runtime availability probes (never loads heavy ML weights/corpora)
+        vader_ok = is_vader_available()
+        spacy_ok = is_spacy_model_available(settings.spacy_model)
 
         def _check_hf_or_local(family: str) -> tuple[str, str, bool]:
             try:
@@ -937,11 +950,24 @@ class AdminService:
         }
 
     def get_model_evaluations(self, model_dir: Path | None = None) -> dict[str, Any]:
-        base = model_dir or Path(get_settings().model_path)
+        base = resolve_model_root(model_dir or Path(get_settings().model_path))
+        paths = (
+            base / "evaluation_report.json",
+            base / "evaluation_report_v2.json",
+            base / "distilbert-goemotions-v2" / "model_metadata.json",
+            base / "distilbert-goemotions-pilot" / "model_metadata.json",
+        )
+        mtimes = tuple(p.stat().st_mtime if p.is_file() else None for p in paths)
+        cache_key = (str(base), mtimes)
+        with _EVAL_CACHE_LOCK:
+            cached = _EVAL_REPORT_CACHE.get(cache_key)
+            if cached is not None:
+                return dict(cached)
+
         reports: list[dict[str, Any]] = []
 
         def _load_json(path: Path) -> tuple[dict[str, Any] | None, str | None]:
-            if not path.exists():
+            if not path.is_file():
                 return None, None
             try:
                 mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC).isoformat()
@@ -949,10 +975,10 @@ class AdminService:
             except Exception:
                 return None, None
 
-        baseline_data, baseline_date = _load_json(base / "evaluation_report.json")
-        v2_data, v2_date = _load_json(base / "evaluation_report_v2.json")
-        v2_meta, v2_meta_date = _load_json(base / "distilbert-goemotions-v2" / "model_metadata.json")
-        pilot_meta, pilot_date = _load_json(base / "distilbert-goemotions-pilot" / "model_metadata.json")
+        baseline_data, baseline_date = _load_json(paths[0])
+        v2_data, v2_date = _load_json(paths[1])
+        v2_meta, v2_meta_date = _load_json(paths[2])
+        pilot_meta, pilot_date = _load_json(paths[3])
 
         if baseline_data:
             for family in ("distilbert", "bert"):
@@ -1104,13 +1130,18 @@ class AdminService:
                 }
             )
 
-        return {
+        result = {
             "records": reports,
             "baseline_report_present": baseline_data is not None,
             "v2_report_present": v2_data is not None,
             "raw_baseline": baseline_data,
             "raw_v2": v2_data,
         }
+        with _EVAL_CACHE_LOCK:
+            if len(_EVAL_REPORT_CACHE) > 8:
+                _EVAL_REPORT_CACHE.clear()
+            _EVAL_REPORT_CACHE[cache_key] = result
+        return dict(result)
 
     # ------------------------------------------------------------------
     # Security & System Monitoring
@@ -1167,12 +1198,17 @@ class AdminService:
             filters.append(AdminAuditLog.action == action.strip().lower())
         if target_type:
             filters.append(AdminAuditLog.target_type == target_type.strip().lower())
-        all_rows = list(
+        total = int(self.session.scalar(select(func.count(AdminAuditLog.id)).where(*filters)) or 0)
+        rows = list(
             self.session.scalars(
-                select(AdminAuditLog).where(*filters).order_by(AdminAuditLog.created_at.desc())
+                select(AdminAuditLog)
+                .where(*filters)
+                .order_by(AdminAuditLog.created_at.desc())
+                .offset(offset)
+                .limit(limit)
             ).all()
         )
-        return all_rows[offset : offset + limit], len(all_rows)
+        return rows, total
 
     def list_security_events(
         self,
@@ -1184,9 +1220,14 @@ class AdminService:
         filters = []
         if event_type:
             filters.append(SecurityEvent.event_type == event_type.strip().lower())
-        all_rows = list(
+        total = int(self.session.scalar(select(func.count(SecurityEvent.id)).where(*filters)) or 0)
+        rows = list(
             self.session.scalars(
-                select(SecurityEvent).where(*filters).order_by(SecurityEvent.created_at.desc())
+                select(SecurityEvent)
+                .where(*filters)
+                .order_by(SecurityEvent.created_at.desc())
+                .offset(offset)
+                .limit(limit)
             ).all()
         )
-        return all_rows[offset : offset + limit], len(all_rows)
+        return rows, total

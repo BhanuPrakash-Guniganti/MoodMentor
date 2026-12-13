@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import string
-
-import nltk
-from nltk.corpus import stopwords
+from functools import lru_cache
 
 from moodmentor.exceptions import PreprocessingError
 
@@ -59,8 +57,12 @@ NEGATION_AND_MODIFIER_WHITELIST: frozenset[str] = frozenset(
 _PUNCTUATION_SET = set(string.punctuation) | {"...", "``", "''", "—", "–"}
 
 
-def get_stopword_set(*, preserve_negations: bool = True) -> set[str]:
-    """Load NLTK English stop-words while optionally preserving negations."""
+@lru_cache(maxsize=2)
+def get_stopword_set(*, preserve_negations: bool = True) -> frozenset[str]:
+    """Load and cache NLTK English stop-words while optionally preserving negations."""
+    import nltk
+    from nltk.corpus import stopwords
+
     try:
         nltk.data.find("corpora/stopwords")
     except LookupError as exc:
@@ -73,7 +75,7 @@ def get_stopword_set(*, preserve_negations: bool = True) -> set[str]:
     words = {w.lower() for w in stopwords.words("english")}
     if preserve_negations:
         words -= NEGATION_AND_MODIFIER_WHITELIST
-    return words
+    return frozenset(words)
 
 
 def filter_stopwords(

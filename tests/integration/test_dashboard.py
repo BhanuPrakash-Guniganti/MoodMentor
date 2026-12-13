@@ -118,3 +118,64 @@ def test_streamlit_all_authenticated_pages_render_end_to_end(
     next(b for b in at.button if b.label == "Submit Ticket").click().run()
     assert not at.exception
     assert any("Sample CSV hint" in d.value.to_string() for d in at.dataframe)
+
+
+def test_dashboard_cache_is_user_scoped_and_mutation_invalidated(monkeypatch) -> None:
+    import streamlit as st
+
+    from moodmentor.dashboard.cache import (
+        cached_api_get,
+        get_user_cache_scope,
+        invalidate_admin_cache,
+        invalidate_user_cache,
+    )
+
+    st.cache_data.clear()
+    token_a = "jwt-secret-token-user-alpha"
+    token_b = "jwt-secret-token-user-beta"
+    scope_a = get_user_cache_scope(token_a)
+    scope_b = get_user_cache_scope(token_b)
+
+    assert scope_a != scope_b
+    assert "alpha" not in scope_a and "jwt" not in scope_a
+
+    calls = {"a": 0, "b": 0}
+
+    def _mock_request(self: MoodMentorApiClient, method: str, path: str, **kwargs):
+        assert method == "GET"
+        if self.token == token_a:
+            calls["a"] += 1
+            return {"owner": "alpha", "count": calls["a"], "path": path}
+        calls["b"] += 1
+        return {"owner": "beta", "count": calls["b"], "path": path}
+
+    monkeypatch.setattr(MoodMentorApiClient, "_request", _mock_request)
+
+    client_a = MoodMentorApiClient(base_url="http://localhost:8000", token=token_a)
+    client_b = MoodMentorApiClient(base_url="http://localhost:8000", token=token_b)
+
+    try:
+        res_a1 = cached_api_get(client_a, "/history/summary", ttl=20)
+        res_b1 = cached_api_get(client_b, "/history/summary", ttl=20)
+        assert res_a1["owner"] == "alpha" and res_b1["owner"] == "beta"
+        assert calls == {"a": 1, "b": 1}
+
+        # Repeated read hits user-scoped cache without new HTTP requests
+        res_a2 = cached_api_get(client_a, "/history/summary", ttl=20)
+        assert res_a2 == res_a1 and calls == {"a": 1, "b": 1}
+
+        # Mutating User A's state invalidates User A only, leaving User B cached
+        invalidate_user_cache(token_a)
+        res_a3 = cached_api_get(client_a, "/history/summary", ttl=20)
+        res_b2 = cached_api_get(client_b, "/history/summary", ttl=20)
+        assert res_a3["count"] == 2
+        assert res_b2["count"] == 1
+        assert calls == {"a": 2, "b": 1}
+
+        # Admin mutation with clear_user_views=True refreshes both scopes
+        invalidate_admin_cache(clear_user_views=True)
+        res_b3 = cached_api_get(client_b, "/history/summary", ttl=20)
+        assert res_b3["count"] == 2
+    finally:
+        st.cache_data.clear()
+

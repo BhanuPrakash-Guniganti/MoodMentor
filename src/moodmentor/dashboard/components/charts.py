@@ -80,6 +80,7 @@ def build_emotion_chart(emotion_counts: dict[str, int]) -> alt.Chart | None:
         .mark_bar(
             cornerRadiusTopRight=4,
             cornerRadiusBottomRight=4,
+            size=26,
             color=MOODMENTOR_COLORS["accent"],
         )
         .encode(

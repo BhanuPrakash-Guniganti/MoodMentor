@@ -3,20 +3,16 @@
 from __future__ import annotations
 
 import html
+import threading
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-import pandas as pd
 import streamlit as st
 
 from moodmentor.config import get_settings
+from moodmentor.constants import ALL_RECOMMENDATION_CATEGORIES
 from moodmentor.dashboard.api_client import ApiClientError, MoodMentorApiClient
-from moodmentor.dashboard.components.charts import (
-    build_emotion_chart,
-    build_feedback_chart,
-    build_sentiment_chart,
-    build_timeline_chart,
-)
+from moodmentor.dashboard.cache import cached_api_get, invalidate_user_cache
 from moodmentor.dashboard.navigation import (
     USER_GROUP_STARTS,
     USER_NAV_ICONS,
@@ -34,8 +30,6 @@ from moodmentor.dashboard.styles import (
     render_page_header,
     render_section_title,
 )
-from moodmentor.ingestion.file_upload import inspect_csv_columns
-from moodmentor.recommendations.recommendation_catalog import RECOMMENDATION_CATALOG
 
 st.set_page_config(
     page_title="MoodMentor — Emotional Tone & Well-Being",
@@ -43,8 +37,6 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
-
-ALL_RECOMMENDATION_CATEGORIES = sorted({item.category for item in RECOMMENDATION_CATALOG})
 
 _SENTIMENT_TONE = {
     "positive": "success",
@@ -57,6 +49,36 @@ _FEEDBACK_TONE = {
     "rejected": "error",
     "pending": "warning",
 }
+
+_UI_WARMUP_LOCK = threading.Lock()
+_UI_WARMUP_DONE = False
+
+
+def _preload_dashboard_analytics() -> None:
+    """Import analytics libraries once in background after the login screen renders."""
+    global _UI_WARMUP_DONE
+    with _UI_WARMUP_LOCK:
+        if _UI_WARMUP_DONE:
+            return
+        try:
+            import altair  # noqa: F401
+            import pandas  # noqa: F401
+
+            from moodmentor.dashboard.components import charts  # noqa: F401
+
+            _UI_WARMUP_DONE = True
+        except Exception:
+            pass
+
+
+@st.cache_resource(show_spinner=False)
+def _schedule_dashboard_warmup() -> bool:
+    """Trigger one idempotent background UI analytics preload per Streamlit server process."""
+    timer = threading.Timer(0.1, _preload_dashboard_analytics)
+    timer.daemon = True
+    timer.name = "moodmentor-ui-warmup"
+    timer.start()
+    return True
 
 
 def _init_session_state() -> None:
@@ -83,6 +105,7 @@ def _get_api_client() -> MoodMentorApiClient:
 
 def _perform_user_logout(client: MoodMentorApiClient) -> None:
     """Revoke user token, clear session state, and return to login."""
+    invalidate_user_cache(client.token)
     try:
         client.logout()
     except ApiClientError:
@@ -107,13 +130,13 @@ def _perform_login(
     password: str,
     require_admin_portal: bool = False,
 ) -> None:
-    """Authenticate via /auth/login, verify actual backend role via /auth/me, and route safely."""
+    """Authenticate via /auth/login, verify actual backend role, and route safely."""
     try:
         with st.spinner("Signing in..."):
             token_data = client.login(email, password)
             access_token = token_data["access_token"]
             authed = MoodMentorApiClient(get_settings().api_base_url, token=access_token)
-            user_profile = authed.me()
+            user_profile = token_data.get("user") or authed.me()
             actual_role = user_profile.get("role")
 
             if require_admin_portal and actual_role != "admin":
@@ -138,6 +161,7 @@ def _perform_login(
 
 
 def _render_auth_screen(client: MoodMentorApiClient) -> None:
+    _schedule_dashboard_warmup()
     demo_enabled = get_settings().enable_demo_mode
     render_top_navbar(
         page_title="Sign In & Account Access",
@@ -245,10 +269,13 @@ def _render_auth_screen(client: MoodMentorApiClient) -> None:
                             )
                             token_data = client.login(reg_email, reg_password)
                             st.session_state["auth_token"] = token_data["access_token"]
-                            authed = MoodMentorApiClient(
-                                get_settings().api_base_url, token=token_data["access_token"]
-                            )
-                            st.session_state["current_user"] = authed.me()
+                            user_profile = token_data.get("user")
+                            if user_profile is None:
+                                authed = MoodMentorApiClient(
+                                    get_settings().api_base_url, token=token_data["access_token"]
+                                )
+                                user_profile = authed.me()
+                            st.session_state["current_user"] = user_profile
                         st.success("Account created and signed in.")
                         st.rerun()
                     except ApiClientError as exc:
@@ -297,6 +324,8 @@ def _render_m1_local_analyzer() -> None:
         split_lines = st.checkbox("Treat each non-empty line as a separate entry", value=True, key="m1_split")
         if txt_file and st.button("Analyze TXT File", key="m1_txt_btn", type="primary"):
             try:
+                import pandas as pd
+
                 from moodmentor.ingestion.file_upload import ingest_txt_bytes
                 from moodmentor.sentiment.sentiment_service import analyze_entry_sentiment
 
@@ -323,10 +352,14 @@ def _render_m1_local_analyzer() -> None:
         csv_file = st.file_uploader("Upload UTF-8 .csv file", type=["csv"], key="m1_csv")
         if csv_file:
             try:
+                from moodmentor.ingestion.file_upload import inspect_csv_columns
+
                 cols = inspect_csv_columns(csv_file.getvalue(), csv_file.name)
                 default_idx = cols.index("text") if "text" in cols else 0
                 selected_col = st.selectbox("Select text column", cols, index=default_idx, key="m1_col")
                 if st.button("Analyze CSV File", key="m1_csv_btn", type="primary"):
+                    import pandas as pd
+
                     from moodmentor.ingestion.file_upload import ingest_csv_bytes
                     from moodmentor.sentiment.sentiment_service import analyze_entry_sentiment
 
@@ -390,6 +423,7 @@ def _render_recommendation_cards(client: MoodMentorApiClient, cards: list[dict[s
                     try:
                         client.submit_feedback(rec["recommendation_id"], "accepted", comment or None)
                         rec["feedback_status"] = "accepted"
+                        invalidate_user_cache(client.token)
                         st.success("Marked as helpful.")
                         st.rerun()
                     except ApiClientError as exc:
@@ -399,6 +433,7 @@ def _render_recommendation_cards(client: MoodMentorApiClient, cards: list[dict[s
                     try:
                         client.submit_feedback(rec["recommendation_id"], "rejected", comment or None)
                         rec["feedback_status"] = "rejected"
+                        invalidate_user_cache(client.token)
                         st.info("Feedback recorded.")
                         st.rerun()
                     except ApiClientError as exc:
@@ -415,8 +450,7 @@ def _render_main_dashboard(client: MoodMentorApiClient) -> None:
 
     try:
         with st.spinner("Loading workspace analytics..."):
-            trends = client.get_trends()
-            history = client.get_history(limit=5, offset=0)
+            trends = cached_api_get(client, "/history/trends")
     except ApiClientError as exc:
         st.error(exc.message)
         return
@@ -457,6 +491,16 @@ def _render_main_dashboard(client: MoodMentorApiClient) -> None:
             icon_name="analyze",
         )
         return
+
+    try:
+        history = cached_api_get(client, "/history", params={"limit": 5, "offset": 0})
+    except ApiClientError as exc:
+        st.error(exc.message)
+        return
+
+    import pandas as pd
+
+    from moodmentor.dashboard.components.charts import build_emotion_chart, build_sentiment_chart
 
     col1, col2 = st.columns(2)
     with col1:
@@ -540,6 +584,7 @@ def _render_analyze_page(client: MoodMentorApiClient, user: dict[str, Any]) -> N
                             is_low_confidence=result["is_low_confidence"],
                         )
                         st.session_state["latest_recommendations"] = recs["recommendations"]
+                        invalidate_user_cache(client.token)
                 except ApiClientError as exc:
                     st.error(exc.message)
 
@@ -557,6 +602,7 @@ def _render_analyze_page(client: MoodMentorApiClient, user: dict[str, Any]) -> N
                             split_txt_lines=split_lines,
                         )
                         st.session_state["last_batch"] = batch_res
+                        invalidate_user_cache(client.token)
                 except ApiClientError as exc:
                     st.error(exc.message)
 
@@ -564,6 +610,8 @@ def _render_analyze_page(client: MoodMentorApiClient, user: dict[str, Any]) -> N
             uploaded_csv = st.file_uploader("Upload a UTF-8 .csv file", type=["csv"])
             if uploaded_csv:
                 try:
+                    from moodmentor.ingestion.file_upload import inspect_csv_columns
+
                     cols = inspect_csv_columns(uploaded_csv.getvalue(), uploaded_csv.name)
                     default_idx = cols.index("text") if "text" in cols else 0
                     selected_col = st.selectbox("Text column", cols, index=default_idx)
@@ -577,11 +625,14 @@ def _render_analyze_page(client: MoodMentorApiClient, user: dict[str, Any]) -> N
                                 save_history=save_history,
                             )
                             st.session_state["last_batch"] = batch_res
+                            invalidate_user_cache(client.token)
                 except Exception as exc:
                     st.error(str(exc))
 
     last = st.session_state.get("last_analysis")
     if last:
+        import pandas as pd
+
         with st.container(border=True):
             render_section_title("Latest Analysis Result")
             s = last["sentiment"]
@@ -635,6 +686,8 @@ def _render_analyze_page(client: MoodMentorApiClient, user: dict[str, Any]) -> N
 
     last_batch = st.session_state.get("last_batch")
     if last_batch:
+        import pandas as pd
+
         with st.container(border=True):
             render_section_title(
                 f"Batch Upload Report ({last_batch['valid_count']} analyzed, {last_batch['skipped_count']} skipped)"
@@ -669,7 +722,7 @@ def _render_recommendations_page(client: MoodMentorApiClient) -> None:
     render_disclaimer_banner()
     try:
         with st.spinner("Loading recommendations..."):
-            data = client.list_recommendations(limit=30)
+            data = cached_api_get(client, "/recommend", params={"limit": 30})
     except ApiClientError as exc:
         st.error(exc.message)
         return
@@ -719,7 +772,7 @@ def _render_history_page(client: MoodMentorApiClient) -> None:
 
     try:
         with st.spinner("Fetching history..."):
-            hist = client.get_history(**params)
+            hist = cached_api_get(client, "/history", params=params)
     except ApiClientError as exc:
         st.error(exc.message)
         return
@@ -769,6 +822,8 @@ def _render_history_page(client: MoodMentorApiClient) -> None:
         return
 
     st.caption(f"Showing **{len(items)}** of **{hist['total']}** record(s) (Page {page_num}).")
+    import pandas as pd
+
     summary_rows = [
         {
             "Date (UTC)": item["created_at"][:19].replace("T", " "),
@@ -812,6 +867,7 @@ def _render_history_page(client: MoodMentorApiClient) -> None:
                 if st.button("Delete", key=f"del_{item['analysis_id']}", disabled=not confirm_del):
                     try:
                         client.delete_analysis(item["analysis_id"])
+                        invalidate_user_cache(client.token)
                         st.success("Deleted.")
                         st.rerun()
                     except ApiClientError as exc:
@@ -832,7 +888,7 @@ def _render_trends_page(client: MoodMentorApiClient) -> None:
             ["All Time", "Last 7 Days", "Last 30 Days", "Last 90 Days", "Custom Range"],
             key="user_trends_range",
         )
-        now = datetime.now(UTC)
+        now = datetime.now(UTC).replace(second=0, microsecond=0)
         today = now.date()
         trend_params: dict[str, str] = {}
         if preset == "Last 7 Days":
@@ -854,7 +910,7 @@ def _render_trends_page(client: MoodMentorApiClient) -> None:
 
     try:
         with st.spinner("Computing trends..."):
-            trends = client.get_trends(**trend_params)
+            trends = cached_api_get(client, "/history/trends", params=trend_params)
     except ApiClientError as exc:
         st.error(exc.message)
         return
@@ -866,6 +922,12 @@ def _render_trends_page(client: MoodMentorApiClient) -> None:
             icon_name="trends",
         )
         return
+
+    from moodmentor.dashboard.components.charts import (
+        build_emotion_chart,
+        build_sentiment_chart,
+        build_timeline_chart,
+    )
 
     t_chart = build_timeline_chart(trends["timeline"])
     if t_chart is not None:
@@ -895,8 +957,8 @@ def _render_feedback_page(client: MoodMentorApiClient) -> None:
         badge=("Feedback Summary", "navy"),
     )
     try:
-        summary = client.recommendation_summary()
-        recs = client.list_recommendations(limit=50)["recommendations"]
+        summary = cached_api_get(client, "/recommend/summary")
+        recs = cached_api_get(client, "/recommend", params={"limit": 50})["recommendations"]
     except ApiClientError as exc:
         st.error(exc.message)
         return
@@ -910,6 +972,10 @@ def _render_feedback_page(client: MoodMentorApiClient) -> None:
         render_kpi_card("Rejected", summary["rejected"], "alert", tone="danger")
     with c4:
         render_kpi_card("Acceptance Rate", f"{summary['acceptance_rate_pct']:.1f}%", "trends", tone="accent")
+
+    import pandas as pd
+
+    from moodmentor.dashboard.components.charts import build_feedback_chart
 
     fb_chart = build_feedback_chart(summary, recs)
     if fb_chart is not None:
@@ -974,6 +1040,7 @@ def _render_feedback_page(client: MoodMentorApiClient) -> None:
                         subject=ticket_subj.strip(),
                         description=ticket_desc.strip(),
                     )
+                    invalidate_user_cache(client.token)
                     st.success("Feedback ticket submitted.")
                     st.rerun()
                 except ApiClientError as exc:
@@ -983,7 +1050,7 @@ def _render_feedback_page(client: MoodMentorApiClient) -> None:
         with st.container(border=True):
             render_section_title("My Submitted Support Tickets")
             try:
-                tickets = client.list_support_tickets()
+                tickets = cached_api_get(client, "/feedback")
             except ApiClientError as exc:
                 st.error(exc.message)
                 tickets = []
@@ -1048,6 +1115,7 @@ def _render_settings_page(client: MoodMentorApiClient, user: dict[str, Any]) -> 
                 else:
                     try:
                         res = client.change_password(cur_pw, new_pw)
+                        invalidate_user_cache(client.token)
                         st.session_state["auth_token"] = None
                         st.session_state["current_user"] = None
                         st.session_state["last_analysis"] = None
@@ -1092,6 +1160,7 @@ def _render_settings_page(client: MoodMentorApiClient, user: dict[str, Any]) -> 
                         preferred_categories=preferred,
                     )
                     st.session_state["current_user"] = updated
+                    invalidate_user_cache(client.token)
                     st.success("Preferences updated.")
                 except ApiClientError as exc:
                     st.error(exc.message)
@@ -1102,6 +1171,7 @@ def _render_settings_page(client: MoodMentorApiClient, user: dict[str, Any]) -> 
             confirm_delete = st.checkbox("I understand this permanently deletes my account and all history.")
             if st.button("Delete My Account Permanently", disabled=not confirm_delete):
                 try:
+                    invalidate_user_cache(client.token)
                     client.delete_account()
                     st.session_state["auth_token"] = None
                     st.session_state["current_user"] = None

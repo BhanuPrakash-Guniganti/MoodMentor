@@ -173,6 +173,24 @@ class AnalysisRepository:
         if sentiment:
             filters.append(EmotionLog.sentiment_label == sentiment.lower())
 
+        if not emotion and not search_query:
+            total = int(
+                self.session.scalar(select(func.count(EmotionLog.id)).where(*filters)) or 0
+            )
+            paginated = list(
+                self.session.scalars(
+                    select(EmotionLog)
+                    .options(joinedload(EmotionLog.entry))
+                    .where(*filters)
+                    .order_by(EmotionLog.created_at.desc())
+                    .offset(offset)
+                    .limit(limit)
+                )
+                .unique()
+                .all()
+            )
+            return paginated, total
+
         stmt = (
             select(EmotionLog)
             .options(joinedload(EmotionLog.entry))

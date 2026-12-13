@@ -36,10 +36,6 @@ from moodmentor.authentication.auth_service import AuthService
 from moodmentor.database.connection import get_db_session
 from moodmentor.database.models import ManagedRecommendation, User
 from moodmentor.database.repositories import AuditAndSecurityRepository
-from moodmentor.reports.admin_export import (
-    export_admin_summary_to_csv,
-    export_admin_summary_to_pdf,
-)
 
 router = APIRouter(prefix="/admin", tags=["Admin Panel"])
 
@@ -389,6 +385,8 @@ def admin_export_csv(
     admin: User = Depends(get_current_admin),
     db: Session = Depends(get_db_session),
 ) -> Response:
+    from moodmentor.reports.admin_export import export_admin_summary_to_csv
+
     svc = AdminService(db)
     dashboard = svc.get_dashboard_summary(start_date=start_date, end_date=end_date)
     evaluations = svc.get_model_evaluations()
@@ -415,6 +413,8 @@ def admin_export_pdf(
     admin: User = Depends(get_current_admin),
     db: Session = Depends(get_db_session),
 ) -> Response:
+    from moodmentor.reports.admin_export import export_admin_summary_to_pdf
+
     svc = AdminService(db)
     dashboard = svc.get_dashboard_summary(start_date=start_date, end_date=end_date)
     evaluations = svc.get_model_evaluations()

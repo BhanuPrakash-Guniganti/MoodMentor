@@ -187,3 +187,63 @@ def test_resolve_model_source_accepts_reordered_ekman_labels_and_rejects_six_cla
     finally:
         reset_settings_cache()
 
+
+def test_load_emotion_model_is_thread_safe_under_concurrent_cold_calls(monkeypatch) -> None:
+    import concurrent.futures
+    import threading
+    import time
+    from types import SimpleNamespace
+
+    import transformers
+
+    from moodmentor.constants import EKMAN_LABELS
+    from moodmentor.emotion import model_loader
+
+    model_loader.clear_model_cache()
+    load_calls = {"count": 0}
+    counter_lock = threading.Lock()
+    id2label = {i: lbl for i, lbl in enumerate(EKMAN_LABELS)}
+
+    class _FakeModel:
+        config = SimpleNamespace(
+            id2label=id2label,
+            problem_type="multi_label_classification",
+        )
+
+        def to(self, _device):
+            return self
+
+        def eval(self):
+            return self
+
+    def _slow_tokenizer(*_args, **_kwargs):
+        time.sleep(0.05)
+        with counter_lock:
+            load_calls["count"] += 1
+        return SimpleNamespace(name="fake-tok")
+
+    monkeypatch.setattr(
+        model_loader,
+        "resolve_model_source",
+        lambda _fam: ("stub/distilbert-goemotions-v2", "v2"),
+    )
+    monkeypatch.setattr(
+        transformers.AutoTokenizer,
+        "from_pretrained",
+        staticmethod(_slow_tokenizer),
+    )
+    monkeypatch.setattr(
+        transformers.AutoModelForSequenceClassification,
+        "from_pretrained",
+        staticmethod(lambda *_a, **_kw: _FakeModel()),
+    )
+
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(lambda _: model_loader.load_emotion_model("distilbert"), range(4)))
+        assert load_calls["count"] == 1
+        assert all(item is results[0] for item in results)
+    finally:
+        model_loader.clear_model_cache()
+
+

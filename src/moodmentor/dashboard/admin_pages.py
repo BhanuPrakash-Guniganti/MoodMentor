@@ -6,17 +6,16 @@ import html
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-import altair as alt
-import pandas as pd
 import streamlit as st
 
-from moodmentor.admin.service import (
+from moodmentor.constants import (
+    EKMAN_LABELS,
     VALID_FEEDBACK_CATEGORIES,
     VALID_FEEDBACK_STATUSES,
     VALID_RECOMMENDATION_CATEGORIES,
 )
 from moodmentor.dashboard.api_client import ApiClientError, MoodMentorApiClient
-from moodmentor.dashboard.components.charts import build_emotion_chart, build_sentiment_chart
+from moodmentor.dashboard.cache import cached_api_get, invalidate_admin_cache
 from moodmentor.dashboard.navigation import (
     ADMIN_GROUP_STARTS,
     ADMIN_NAV_ICONS,
@@ -34,7 +33,6 @@ from moodmentor.dashboard.styles import (
     render_section_title,
 )
 from moodmentor.dashboard.styles import style_chart as style_admin_chart
-from moodmentor.emotion.model_loader import EKMAN_LABELS
 
 _STATUS_TONE = {
     "active": "success",
@@ -53,7 +51,7 @@ def _date_preset_selector(key_prefix: str) -> dict[str, str]:
         ["All Time", "Today", "Last 7 Days", "Last 30 Days", "Last 90 Days", "Custom Range"],
         key=f"{key_prefix}_preset",
     )
-    now = datetime.now(UTC)
+    now = datetime.now(UTC).replace(second=0, microsecond=0)
     today = now.date()
     params: dict[str, str] = {}
 
@@ -85,9 +83,12 @@ def _bar_chart_from_series(
     y_col: str,
     title: str,
     color: str = ADMIN_COLORS["accent"],
-) -> alt.Chart | None:
+) -> Any | None:
     if not records:
         return None
+    import altair as alt
+    import pandas as pd
+
     df = pd.DataFrame(records)
     chart = (
         alt.Chart(df)
@@ -113,7 +114,7 @@ def _render_dashboard_page(client: MoodMentorApiClient) -> None:
 
     try:
         with st.spinner("Loading platform overview..."):
-            data = client.admin_dashboard(**date_params)
+            data = cached_api_get(client, "/admin/dashboard", params=date_params, is_admin=True)
     except ApiClientError as exc:
         st.error(exc.message)
         return
@@ -139,6 +140,10 @@ def _render_dashboard_page(client: MoodMentorApiClient) -> None:
         render_kpi_card("Recommendations", data["total_recommendations"], "sparkles", subtitle="Generated suggestions")
     with r2_c3:
         render_kpi_card("Feedback Items", data["total_feedback"], "feedback", subtitle="Ratings and tickets")
+
+    import pandas as pd
+
+    from moodmentor.dashboard.components.charts import build_emotion_chart, build_sentiment_chart
 
     col1, col2 = st.columns(2)
     with col1:
@@ -254,13 +259,18 @@ def _render_user_management_page(client: MoodMentorApiClient, current_admin: dic
     page_size = 20
 
     try:
-        resp = client.admin_list_users(
-            search=search.strip() or None,
-            status=status_filter or None,
-            role=role_filter or None,
-            limit=page_size,
-            offset=(page_num - 1) * page_size,
-            **date_params,
+        resp = cached_api_get(
+            client,
+            "/admin/users",
+            params={
+                "search": search.strip() or None,
+                "status": status_filter or None,
+                "role": role_filter or None,
+                "limit": page_size,
+                "offset": (page_num - 1) * page_size,
+                **date_params,
+            },
+            is_admin=True,
         )
     except ApiClientError as exc:
         st.error(exc.message)
@@ -271,6 +281,8 @@ def _render_user_management_page(client: MoodMentorApiClient, current_admin: dic
     if not items:
         render_empty_state("No Matching Accounts", "Try adjusting your search query, status filter, or date range.", icon_name="users")
         return
+
+    import pandas as pd
 
     directory_rows = [
         {
@@ -339,6 +351,7 @@ def _render_user_management_page(client: MoodMentorApiClient, current_admin: dic
                 if st.button("Apply Status", key=f"u_apply_{u['id']}", disabled=not confirm_status, type="primary"):
                     try:
                         res = client.admin_update_user_status(u["id"], new_status)
+                        invalidate_admin_cache(clear_user_views=True)
                         st.success(res["message"])
                         st.rerun()
                     except ApiClientError as exc:
@@ -351,6 +364,7 @@ def _render_user_management_page(client: MoodMentorApiClient, current_admin: dic
                     if st.button("Delete User", key=f"u_del_{u['id']}", disabled=not confirm_del):
                         try:
                             res = client.admin_delete_user(u["id"])
+                            invalidate_admin_cache(clear_user_views=True)
                             st.success(res["message"])
                             st.rerun()
                         except ApiClientError as exc:
@@ -380,13 +394,18 @@ def _render_emotion_analytics_page(client: MoodMentorApiClient) -> None:
             date_params = _date_preset_selector("ea")
 
     try:
-        data = client.admin_emotion_analytics(
-            sentiment=sentiment or None,
-            emotion=emotion or None,
-            model=model or None,
-            **date_params,
+        data = cached_api_get(
+            client,
+            "/admin/emotion-analytics",
+            params={
+                "sentiment": sentiment or None,
+                "emotion": emotion or None,
+                "model": model or None,
+                **date_params,
+            },
+            is_admin=True,
         )
-        overview = client.admin_dashboard(**date_params)
+        overview = cached_api_get(client, "/admin/dashboard", params=date_params, is_admin=True)
     except ApiClientError as exc:
         st.error(exc.message)
         return
@@ -414,6 +433,10 @@ def _render_emotion_analytics_page(client: MoodMentorApiClient) -> None:
                 "activity",
                 tone="accent",
             )
+
+    import pandas as pd
+
+    from moodmentor.dashboard.components.charts import build_emotion_chart
 
     col1, col2, col3 = st.columns([1.4, 1, 1])
     with col1:
@@ -523,12 +546,13 @@ def _render_recommendation_management_page(client: MoodMentorApiClient) -> None:
                     }
                 )
                 st.success("Recommendation created.")
+                invalidate_admin_cache(clear_user_views=True)
                 st.rerun()
             except ApiClientError as exc:
                 st.error(exc.message)
 
     try:
-        items = client.admin_list_recommendations(**params)["items"]
+        items = cached_api_get(client, "/admin/recommendations", params=params, is_admin=True)["items"]
     except ApiClientError as exc:
         st.error(exc.message)
         return
@@ -593,6 +617,7 @@ def _render_recommendation_management_page(client: MoodMentorApiClient) -> None:
                                 "is_active": ed_active,
                             },
                         )
+                        invalidate_admin_cache(clear_user_views=True)
                         st.success("Updated.")
                         st.rerun()
                     except ApiClientError as exc:
@@ -606,6 +631,7 @@ def _render_recommendation_management_page(client: MoodMentorApiClient) -> None:
                     if st.button(lbl, key=f"rec_tog_{cid}"):
                         try:
                             client.admin_update_recommendation(cid, {"is_active": next_state})
+                            invalidate_admin_cache(clear_user_views=True)
                             st.rerun()
                         except ApiClientError as exc:
                             st.error(exc.message)
@@ -616,6 +642,7 @@ def _render_recommendation_management_page(client: MoodMentorApiClient) -> None:
                     if st.button("Delete", key=f"rec_del_{cid}", disabled=not confirm_del):
                         try:
                             client.admin_delete_recommendation(cid)
+                            invalidate_admin_cache(clear_user_views=True)
                             st.success("Deleted.")
                             st.rerun()
                         except ApiClientError as exc:
@@ -641,11 +668,16 @@ def _render_feedback_management_page(client: MoodMentorApiClient) -> None:
             ftype = st.selectbox("Type", ["", "recommendation_rating", "support_ticket"], key="fb_type")
 
     try:
-        resp = client.admin_list_feedback(
-            search=search.strip() or None,
-            category=cat or None,
-            status=status_f or None,
-            feedback_type=ftype or None,
+        resp = cached_api_get(
+            client,
+            "/admin/feedback",
+            params={
+                "search": search.strip() or None,
+                "category": cat or None,
+                "status": status_f or None,
+                "feedback_type": ftype or None,
+            },
+            is_admin=True,
         )
     except ApiClientError as exc:
         st.error(exc.message)
@@ -701,6 +733,7 @@ def _render_feedback_management_page(client: MoodMentorApiClient) -> None:
                             fid,
                             {"status": new_st, "category": new_cat, "admin_note": note},
                         )
+                        invalidate_admin_cache(clear_user_views=True)
                         st.success("Feedback updated and audited.")
                         st.rerun()
                     except ApiClientError as exc:
@@ -718,10 +751,12 @@ def _render_model_monitoring_page(client: MoodMentorApiClient) -> None:
         "Unmeasured metrics are reported as 'Not available' and model predictions remain uncertain statistical estimates."
     )
     try:
-        data = client.admin_models()
+        data = cached_api_get(client, "/admin/models", ttl=30, is_admin=True)
     except ApiClientError as exc:
         st.error(exc.message)
         return
+
+    import pandas as pd
 
     with st.container(border=True):
         render_section_title("Registered Models & Runtime Availability")
@@ -781,6 +816,8 @@ def _render_model_monitoring_page(client: MoodMentorApiClient) -> None:
         if r.get("macro_f1") is not None
     ]
     if chart_rows:
+        import altair as alt
+
         with st.container(border=True):
             render_section_title("Macro F1 Comparison")
             df_c = pd.DataFrame(chart_rows)
@@ -807,7 +844,7 @@ def _render_reports_page(client: MoodMentorApiClient) -> None:
         date_params = _date_preset_selector("adm_rep")
 
     try:
-        preview = client.admin_dashboard(**date_params)
+        preview = cached_api_get(client, "/admin/dashboard", params=date_params, is_admin=True)
     except ApiClientError as exc:
         st.error(exc.message)
         return
@@ -819,6 +856,7 @@ def _render_reports_page(client: MoodMentorApiClient) -> None:
         render_kpi_card("Analyses in Range", preview["total_analyses"], "activity", tone="accent")
     with c3:
         render_kpi_card("Feedback in Range", preview["total_feedback"], "feedback")
+
 
     col1, col2 = st.columns(2)
     with col1:
@@ -862,12 +900,14 @@ def _render_security_page(client: MoodMentorApiClient) -> None:
         badge=("Audit Protected", "navy"),
     )
     try:
-        health = client.admin_system_health()
-        audit_data = client.admin_audit_logs(limit=100)
-        sec_data = client.admin_security_events(limit=100)
+        health = cached_api_get(client, "/admin/system/health", is_admin=True)
+        audit_data = cached_api_get(client, "/admin/system/audit-logs", params={"limit": 100}, is_admin=True)
+        sec_data = cached_api_get(client, "/admin/system/security-events", params={"limit": 100}, is_admin=True)
     except ApiClientError as exc:
         st.error(exc.message)
         return
+
+    import pandas as pd
 
     c1, c2, c3, c4, c5 = st.columns(5)
     with c1:
@@ -906,6 +946,7 @@ def _render_security_page(client: MoodMentorApiClient) -> None:
 
 def _perform_admin_logout(client: MoodMentorApiClient) -> None:
     """Revoke current admin JWT, clear session state, and return to login."""
+    invalidate_admin_cache()
     try:
         client.logout()
     except ApiClientError:
@@ -959,6 +1000,7 @@ def _render_admin_profile_page(client: MoodMentorApiClient, admin_user: dict[str
                 else:
                     try:
                         res = client.admin_change_password(cur_pw, new_pw)
+                        invalidate_admin_cache()
                         st.session_state["auth_token"] = None
                         st.session_state["current_user"] = None
                         st.session_state["auth_notice"] = (

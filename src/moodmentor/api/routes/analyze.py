@@ -23,11 +23,38 @@ from moodmentor.api.schemas import (
 from moodmentor.database.connection import get_db_session
 from moodmentor.database.models import User
 from moodmentor.database.repositories import AnalysisRepository, AuditAndSecurityRepository
-from moodmentor.emotion.emotion_service import predict_emotions, predict_emotions_batch
 from moodmentor.exceptions import MoodMentorError, UnsupportedFileError
 from moodmentor.ingestion.file_upload import ingest_csv_bytes, ingest_txt_bytes
 from moodmentor.ingestion.text_input import ingest_text
-from moodmentor.sentiment.sentiment_service import analyze_entry_sentiment
+
+# Lazy-loaded analysis functions (populated on first request unless monkeypatched in tests)
+predict_emotions = None
+predict_emotions_batch = None
+analyze_entry_sentiment = None
+
+
+def _resolve_analyze_entry_sentiment():
+    if analyze_entry_sentiment is not None:
+        return analyze_entry_sentiment
+    from moodmentor.sentiment.sentiment_service import analyze_entry_sentiment as _fn
+
+    return _fn
+
+
+def _resolve_predict_emotions():
+    if predict_emotions is not None:
+        return predict_emotions
+    from moodmentor.emotion.emotion_service import predict_emotions as _fn
+
+    return _fn
+
+
+def _resolve_predict_emotions_batch():
+    if predict_emotions_batch is not None:
+        return predict_emotions_batch
+    from moodmentor.emotion.emotion_service import predict_emotions_batch as _fn
+
+    return _fn
 
 router = APIRouter(tags=["Analysis"])
 
@@ -41,11 +68,13 @@ def _run_and_optionally_persist(
     current_user: User,
     db: Session,
     precomputed_emotion=None,
+    precomputed_sentiment=None,
+    precomputed_entry=None,
 ) -> AnalyzeResponse:
-    entry = ingest_text(text, source_type=source_type)
-    sentiment_report = analyze_entry_sentiment(entry)
+    entry = precomputed_entry or ingest_text(text, source_type=source_type)
+    sentiment_report = precomputed_sentiment or _resolve_analyze_entry_sentiment()(entry)
 
-    emotion_result = precomputed_emotion or predict_emotions(
+    emotion_result = precomputed_emotion or _resolve_predict_emotions()(
         sentiment_report.preprocessing.cleaned_text,
         model_name=model,
         vader_compound=sentiment_report.compound_score,
@@ -176,10 +205,11 @@ async def analyze_upload(
         )
         raise
 
-    sentiment_reports = [analyze_entry_sentiment(entry) for entry in batch.entries]
+    sentiment_fn = _resolve_analyze_entry_sentiment()
+    sentiment_reports = [sentiment_fn(entry) for entry in batch.entries]
     cleaned_texts = [rep.preprocessing.cleaned_text for rep in sentiment_reports]
     compounds = [rep.compound_score for rep in sentiment_reports]
-    emotion_results = predict_emotions_batch(
+    emotion_results = _resolve_predict_emotions_batch()(
         cleaned_texts,
         model_name=model,
         vader_compounds=compounds,
@@ -194,8 +224,10 @@ async def analyze_upload(
             current_user=current_user,
             db=db,
             precomputed_emotion=emo,
+            precomputed_sentiment=sent,
+            precomputed_entry=entry,
         )
-        for entry, emo in zip(batch.entries, emotion_results)
+        for entry, sent, emo in zip(batch.entries, sentiment_reports, emotion_results)
     ]
 
     return BatchAnalyzeResponse(

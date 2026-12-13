@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,20 +20,60 @@ from moodmentor.exceptions import MoodMentorError
 
 logger = logging.getLogger("moodmentor.api")
 
+_WARMUP_LOCK = threading.Lock()
+_WARMUP_DONE = threading.Event()
+_WARMUP_STATE: dict[str, Any] = {
+    "status": "pending",
+    "model_name": None,
+    "duration_ms": None,
+    "error": None,
+}
+
+
+def get_warmup_status() -> dict[str, Any]:
+    """Return thread-safe snapshot of background ML/NLP warmup status."""
+    with _WARMUP_LOCK:
+        return dict(_WARMUP_STATE)
+
 
 def _warmup_nlp_pipeline(model_name: str, spacy_model: str) -> None:
-    """Preload VADER, spaCy, and default transformer weights in background on startup."""
+    """Preload and prime VADER, spaCy, NLTK corpora, and default transformer model."""
+    with _WARMUP_LOCK:
+        if _WARMUP_STATE["status"] == "completed":
+            _WARMUP_DONE.set()
+            return
+        _WARMUP_STATE["status"] = "running"
+        _WARMUP_STATE["model_name"] = model_name
+        _WARMUP_STATE["error"] = None
+
+    t0 = time.perf_counter()
     try:
+        from moodmentor.emotion.emotion_service import predict_emotions
         from moodmentor.emotion.model_loader import load_emotion_model
+        from moodmentor.preprocessing import preprocess_text
         from moodmentor.preprocessing.lemmatizer import load_spacy_model
         from moodmentor.sentiment.vader_analyzer import get_vader_analyzer
 
         get_vader_analyzer()
         load_spacy_model(spacy_model)
+        preprocess_text("Warmup emotional check.")
         load_emotion_model(model_name)  # type: ignore[arg-type]
-        logger.info("Background NLP/emotion model warmup completed (%s).", model_name)
+        predict_emotions("Warmup emotional check.", model_name=model_name)
+
+        duration_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        with _WARMUP_LOCK:
+            _WARMUP_STATE["status"] = "completed"
+            _WARMUP_STATE["duration_ms"] = duration_ms
+        logger.info("Background NLP/emotion warmup completed (%s) in %.1f ms.", model_name, duration_ms)
     except Exception as exc:
+        duration_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        with _WARMUP_LOCK:
+            _WARMUP_STATE["status"] = "skipped"
+            _WARMUP_STATE["duration_ms"] = duration_ms
+            _WARMUP_STATE["error"] = exc.__class__.__name__
         logger.warning("Background model warmup skipped: %s", exc.__class__.__name__)
+    finally:
+        _WARMUP_DONE.set()
 
 
 def create_app() -> FastAPI:
@@ -41,14 +83,22 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        warmup_timer: threading.Timer | None = None
         if settings.app_env != "test":
-            threading.Thread(
-                target=_warmup_nlp_pipeline,
+            # Start background warmup immediately after ASGI /health readiness binds without blocking startup.
+            warmup_timer = threading.Timer(
+                0.05,
+                _warmup_nlp_pipeline,
                 args=(settings.model_name, settings.spacy_model),
-                daemon=True,
-                name="moodmentor-warmup",
-            ).start()
-        yield
+            )
+            warmup_timer.daemon = True
+            warmup_timer.name = "moodmentor-warmup"
+            warmup_timer.start()
+        try:
+            yield
+        finally:
+            if warmup_timer is not None:
+                warmup_timer.cancel()
 
     application = FastAPI(
         title="MoodMentor API",

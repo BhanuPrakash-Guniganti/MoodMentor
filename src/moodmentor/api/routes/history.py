@@ -8,6 +8,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from moodmentor.api.dependencies import get_current_user
@@ -26,7 +27,6 @@ from moodmentor.database.models import EmotionLog, User
 from moodmentor.database.repositories import AnalysisRepository, RecommendationRepository
 from moodmentor.exceptions import NotFoundError
 from moodmentor.reports.csv_export import export_analyses_to_csv
-from moodmentor.reports.pdf_export import export_analyses_to_pdf
 
 router = APIRouter(tags=["History & Reports"])
 
@@ -101,40 +101,49 @@ def get_trends(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ) -> TrendsResponse:
-    rows, total = AnalysisRepository(db).list_user_history(
-        current_user.id,
-        limit=1000,
-        offset=0,
-        start_date=start_date,
-        end_date=end_date,
+    filters = [EmotionLog.user_id == current_user.id]
+    if start_date is not None:
+        filters.append(EmotionLog.created_at >= start_date)
+    if end_date is not None:
+        filters.append(EmotionLog.created_at <= end_date)
+
+    rows = list(
+        db.execute(
+            select(
+                EmotionLog.id,
+                EmotionLog.created_at,
+                EmotionLog.sentiment_label,
+                EmotionLog.sentiment_scores,
+                EmotionLog.predicted_emotions,
+            )
+            .where(*filters)
+            .order_by(EmotionLog.created_at.asc())
+            .limit(1000)
+        ).all()
     )
     sentiment_counter: Counter[str] = Counter()
     emotion_counter: Counter[str] = Counter()
     timeline: list[dict[str, Any]] = []
 
-    for row in reversed(rows):
-        sentiment_counter[row.sentiment_label] += 1
-        top_emotion = (
-            row.predicted_emotions[0]["label"]
-            if row.predicted_emotions
-            else "none"
-        )
-        for emo in row.predicted_emotions or []:
+    for log_id, created_at, sentiment_label, sentiment_scores, predicted_emotions in rows:
+        sentiment_counter[sentiment_label] += 1
+        top_emotion = predicted_emotions[0]["label"] if predicted_emotions else "none"
+        for emo in predicted_emotions or []:
             emotion_counter[str(emo["label"])] += 1
 
         timeline.append(
             {
-                "analysis_id": row.id,
-                "created_at": row.created_at.isoformat(),
-                "sentiment": row.sentiment_label,
-                "compound": float((row.sentiment_scores or {}).get("compound", 0.0)),
+                "analysis_id": log_id,
+                "created_at": created_at.isoformat(),
+                "sentiment": sentiment_label,
+                "compound": float((sentiment_scores or {}).get("compound", 0.0)),
                 "primary_emotion": top_emotion,
             }
         )
 
     fb_summary = RecommendationRepository(db).get_feedback_summary(current_user.id)
     return TrendsResponse(
-        total_analyses=total,
+        total_analyses=len(rows),
         sentiment_counts=dict(sentiment_counter),
         emotion_counts=dict(emotion_counter),
         timeline=timeline,
@@ -172,6 +181,8 @@ def export_history_pdf(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ) -> Response:
+    from moodmentor.reports.pdf_export import export_analyses_to_pdf
+
     rows, _ = AnalysisRepository(db).list_user_history(
         current_user.id,
         limit=500,

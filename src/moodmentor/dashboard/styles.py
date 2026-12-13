@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import html
+from typing import TYPE_CHECKING, Any
 
-import altair as alt
 import streamlit as st
 
 from moodmentor.dashboard.icons import lucide_data_uri, lucide_svg
+
+if TYPE_CHECKING:
+    import altair as alt
 
 MOODMENTOR_COLORS: dict[str, str] = {
     "primary": "#142D52",
@@ -86,53 +89,62 @@ def _build_nav_icon_css(
     return "\n".join(rules)
 
 
-def inject_global_css(
-    *,
-    nav_icon_names: list[str] | None = None,
-    group_starts: list[int] | None = None,
-) -> None:
-    """Inject adaptive Light/Dark SaaS CSS across Login, User, and Admin panels."""
+@st.cache_data(show_spinner=False)
+def _build_global_css_markup(
+    nav_icons_key: tuple[str, ...] | None,
+    group_starts_key: tuple[int, ...] | None,
+) -> str:
+    """Build and cache the adaptive Light/Dark SaaS <style> block once per navigation shape."""
     c = MOODMENTOR_COLORS
-    icon_css = _build_nav_icon_css(nav_icon_names, group_starts=group_starts)
-    st.markdown(
-        f"""
+    icon_css = _build_nav_icon_css(
+        list(nav_icons_key) if nav_icons_key else None,
+        group_starts=list(group_starts_key) if group_starts_key else None,
+    )
+    return f"""
         <style>
         /* Typography & container clearance below Streamlit toolbar */
         html, body, [class*="css"] {{
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }}
+        .stApp {{
+            overflow-x: hidden;
         }}
         [data-testid="stMainBlockContainer"] {{
-            padding-top: 3.85rem !important;
-            padding-bottom: 2.25rem !important;
+            padding-top: 3.1rem !important;
+            padding-bottom: 2.5rem !important;
             max-width: 1360px !important;
         }}
         h1 {{
-            font-size: 1.4rem !important;
+            font-size: 1.45rem !important;
             font-weight: 700 !important;
             color: inherit !important;
-            letter-spacing: -0.015em;
+            letter-spacing: -0.02em;
+            line-height: 1.25 !important;
         }}
         h2 {{
             font-size: 1.12rem !important;
             font-weight: 600 !important;
             color: inherit !important;
+            letter-spacing: -0.01em;
         }}
         h3 {{
-            font-size: 0.96rem !important;
+            font-size: 0.98rem !important;
             font-weight: 600 !important;
             color: inherit !important;
+            line-height: 1.35 !important;
         }}
 
         /* Shared 3-zone top application bar (theme-adaptive, unclipped) */
         .mm-topbar {{
-            background: color-mix(in srgb, currentColor 4%, transparent);
-            border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+            background: color-mix(in srgb, {c['primary']} 4%, var(--secondary-background-color, {c['surface']}));
+            border: 1px solid color-mix(in srgb, currentColor 13%, transparent);
             border-top: 3px solid {c['accent']};
-            border-radius: 10px;
-            padding: 0.72rem 1.15rem;
+            border-radius: 12px;
+            padding: 0.72rem 1.2rem;
             min-height: 64px;
-            margin-bottom: 1.1rem;
-            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+            margin-bottom: 1.05rem;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
             display: grid;
             grid-template-columns: minmax(210px, 1fr) auto minmax(210px, 1fr);
             align-items: center;
@@ -254,12 +266,13 @@ def inject_global_css(
 
         /* Sidebar shell & responsive fixed width on desktop */
         section[data-testid="stSidebar"] {{
-            border-right: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+            background-color: var(--secondary-background-color, {c['surface']});
+            border-right: 1px solid color-mix(in srgb, currentColor 11%, transparent);
         }}
         @media (min-width: 992px) {{
             section[data-testid="stSidebar"] {{
                 min-width: 268px !important;
-                max-width: 288px !important;
+                max-width: 284px !important;
             }}
         }}
         section[data-testid="stSidebar"] .block-container {{
@@ -270,29 +283,30 @@ def inject_global_css(
             display: flex;
             align-items: center;
             gap: 0.65rem;
-            padding: 0.15rem 0.1rem 0.8rem 0.1rem;
-            border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
-            margin-bottom: 0.8rem;
+            padding: 0.15rem 0.1rem 0.85rem 0.1rem;
+            border-bottom: 1px solid color-mix(in srgb, currentColor 11%, transparent);
+            margin-bottom: 0.85rem;
         }}
         .mm-sb-brand-title {{
-            font-size: 0.96rem;
+            font-size: 0.98rem;
             font-weight: 700;
             color: inherit;
             line-height: 1.15;
+            letter-spacing: -0.01em;
         }}
         .mm-sb-brand-sub {{
             font-size: 0.68rem;
             font-weight: 600;
             letter-spacing: 0.06em;
             text-transform: uppercase;
-            color: color-mix(in srgb, currentColor 62%, transparent);
+            color: color-mix(in srgb, currentColor 58%, transparent);
         }}
         .mm-sb-account-card {{
-            background: color-mix(in srgb, currentColor 5%, transparent);
-            border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
-            border-radius: 8px;
-            padding: 0.58rem 0.72rem;
-            margin-bottom: 0.85rem;
+            background: color-mix(in srgb, {c['accent']} 4%, transparent);
+            border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+            border-radius: 10px;
+            padding: 0.62rem 0.78rem;
+            margin-bottom: 0.9rem;
         }}
         .mm-sb-account-label {{
             font-size: 0.68rem;
@@ -353,14 +367,15 @@ def inject_global_css(
         section[data-testid="stSidebar"] [data-testid="stRadio"] [data-testid="stRadioOption"][data-selected="true"],
         section[data-testid="stSidebar"] [data-testid="stRadio"] [data-testid="stRadioOption"][aria-checked="true"],
         section[data-testid="stSidebar"] [data-testid="stRadio"] [data-testid="stRadioOption"]:has(input:checked) {{
-            background-color: color-mix(in srgb, {c['accent']} 16%, transparent) !important;
-            border-color: color-mix(in srgb, {c['accent']} 36%, transparent) !important;
+            background-color: color-mix(in srgb, {c['accent']} 12%, transparent) !important;
+            border-color: color-mix(in srgb, {c['accent']} 32%, transparent) !important;
             border-left: 3px solid {c['accent']} !important;
+            box-shadow: 0 1px 2px rgba(37, 99, 235, 0.08) !important;
         }}
         section[data-testid="stSidebar"] [data-testid="stRadio"] [data-testid="stRadioOption"][data-selected="true"] p,
         section[data-testid="stSidebar"] [data-testid="stRadio"] [data-testid="stRadioOption"][aria-checked="true"] p,
         section[data-testid="stSidebar"] [data-testid="stRadio"] [data-testid="stRadioOption"]:has(input:checked) p {{
-            color: color-mix(in srgb, #60A5FA 50%, currentColor) !important;
+            color: {c['accent']} !important;
             font-weight: 600 !important;
         }}
         {icon_css}
@@ -387,39 +402,75 @@ def inject_global_css(
             justify-content: space-between;
             align-items: flex-start;
             gap: 0.65rem;
-            margin-bottom: 0.85rem;
+            padding-bottom: 0.7rem;
+            border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+            margin-bottom: 0.9rem;
         }}
         .mm-page-title {{
-            font-size: 1.32rem;
+            font-size: 1.38rem;
             font-weight: 700;
             color: inherit;
             margin: 0;
-            letter-spacing: -0.015em;
+            letter-spacing: -0.02em;
+            line-height: 1.25;
         }}
         .mm-page-sub {{
-            font-size: 0.86rem;
+            font-size: 0.87rem;
             color: color-mix(in srgb, currentColor 66%, transparent);
-            margin-top: 0.15rem;
+            margin-top: 0.2rem;
+            line-height: 1.45;
         }}
         .mm-section-title {{
-            font-size: 0.92rem;
+            font-size: 0.94rem;
             font-weight: 600;
             color: inherit;
-            margin: 0 0 0.45rem 0;
+            margin: 0 0 0.55rem 0;
+            padding-left: 0.55rem;
+            border-left: 3px solid {c['accent']};
+            line-height: 1.3;
         }}
 
-        /* Adaptive SaaS KPI cards */
+        /* Equal-height SaaS KPI cards across Streamlit horizontal column rows */
+        [data-testid="stHorizontalBlock"]:has(.mm-kpi-card) {{
+            align-items: stretch !important;
+            margin-bottom: 0.55rem !important;
+        }}
+        [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has(.mm-kpi-card) {{
+            display: flex !important;
+            flex-direction: column !important;
+            align-self: stretch !important;
+            height: auto !important;
+        }}
+        [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has(.mm-kpi-card) > div,
+        [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has(.mm-kpi-card) [data-testid="stVerticalBlock"],
+        [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has(.mm-kpi-card) [data-testid="stElementContainer"],
+        [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has(.mm-kpi-card) [data-testid="stMarkdown"],
+        [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has(.mm-kpi-card) [data-testid="stMarkdown"] > div,
+        [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has(.mm-kpi-card) [data-testid="stMarkdownContainer"] {{
+            display: flex !important;
+            flex-direction: column !important;
+            flex: 1 1 auto !important;
+            height: 100% !important;
+        }}
         .mm-kpi-card {{
-            background: color-mix(in srgb, currentColor 3.5%, transparent);
-            border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
-            border-radius: 10px;
-            padding: 0.9rem 1rem;
-            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
-            min-height: 106px;
+            background: var(--secondary-background-color, {c['surface']});
+            border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+            border-radius: 12px;
+            padding: 0.95rem 1.05rem;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+            min-height: 118px;
+            flex: 1 1 auto;
+            height: 100%;
+            box-sizing: border-box;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
-            margin-bottom: 0.5rem;
+            margin-bottom: 0;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }}
+        .mm-kpi-card:hover {{
+            border-color: color-mix(in srgb, {c['accent']} 36%, transparent);
+            box-shadow: 0 3px 8px rgba(15, 23, 42, 0.07);
         }}
         .mm-kpi-top {{
             display: flex;
@@ -428,33 +479,36 @@ def inject_global_css(
             gap: 0.4rem;
         }}
         .mm-kpi-label {{
-            font-size: 0.74rem;
+            font-size: 0.72rem;
             font-weight: 600;
-            color: color-mix(in srgb, currentColor 66%, transparent);
+            color: color-mix(in srgb, currentColor 64%, transparent);
             text-transform: uppercase;
-            letter-spacing: 0.04em;
+            letter-spacing: 0.05em;
         }}
         .mm-kpi-icon {{
-            width: 28px;
-            height: 28px;
-            border-radius: 7px;
-            background: color-mix(in srgb, currentColor 8%, transparent);
+            width: 30px;
+            height: 30px;
+            border-radius: 8px;
+            background: color-mix(in srgb, {c['accent']} 8%, transparent);
             display: inline-flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
         }}
         .mm-kpi-value {{
-            font-size: 1.52rem;
+            font-size: 1.54rem;
             font-weight: 700;
             color: inherit;
             line-height: 1.2;
-            margin-top: 0.32rem;
+            margin-top: 0.35rem;
+            font-variant-numeric: tabular-nums;
         }}
         .mm-kpi-sub {{
             font-size: 0.73rem;
+            line-height: 1.35;
             color: color-mix(in srgb, currentColor 60%, transparent);
-            margin-top: 0.22rem;
+            margin-top: 0.25rem;
+            word-break: break-word;
         }}
 
         /* Adaptive banners, badges & empty states */
@@ -547,7 +601,7 @@ def inject_global_css(
             color: color-mix(in srgb, currentColor 65%, transparent);
         }}
 
-        /* Forms, buttons & containers */
+        /* Forms, inputs, tabs, buttons & containers */
         button[data-testid="stBaseButton-primary"],
         button[data-testid="stBaseButton-primaryFormSubmit"] {{
             background-color: {c['accent']};
@@ -556,54 +610,132 @@ def inject_global_css(
             border-radius: 8px;
             font-weight: 600;
             font-size: 0.875rem;
-            min-height: 38px;
-            padding: 0.42rem 0.95rem;
+            min-height: 40px;
+            padding: 0.45rem 1rem;
+            box-shadow: 0 1px 2px rgba(37, 99, 235, 0.18);
+            transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
         }}
-        button[data-testid="stBaseButton-primary"]:hover,
-        button[data-testid="stBaseButton-primaryFormSubmit"]:hover {{
+        button[data-testid="stBaseButton-primary"]:hover:not(:disabled),
+        button[data-testid="stBaseButton-primaryFormSubmit"]:hover:not(:disabled) {{
             background-color: #1D4ED8;
             border-color: #1D4ED8;
+            box-shadow: 0 2px 6px rgba(29, 78, 216, 0.24);
         }}
         button[data-testid="stBaseButton-secondary"],
         button[data-testid="stBaseButton-secondaryFormSubmit"] {{
-            background-color: color-mix(in srgb, currentColor 4%, transparent);
+            background-color: var(--secondary-background-color, {c['surface']});
             color: inherit;
             border-radius: 8px;
-            border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+            border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
             font-weight: 600;
             font-size: 0.875rem;
-            min-height: 38px;
+            min-height: 40px;
+            padding: 0.45rem 0.95rem;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
         }}
-        button[data-testid="stBaseButton-secondary"]:hover {{
-            border-color: color-mix(in srgb, currentColor 35%, transparent);
-            background-color: color-mix(in srgb, currentColor 8%, transparent);
+        button[data-testid="stBaseButton-secondary"]:hover:not(:disabled),
+        button[data-testid="stBaseButton-secondaryFormSubmit"]:hover:not(:disabled) {{
+            border-color: color-mix(in srgb, {c['accent']} 45%, transparent);
+            background-color: color-mix(in srgb, {c['accent']} 6%, transparent);
+        }}
+        button[data-testid^="stBaseButton-"]:focus-visible {{
+            outline: 2px solid {c['accent']} !important;
+            outline-offset: 2px !important;
+        }}
+        button[data-testid^="stBaseButton-"]:disabled {{
+            opacity: 0.5 !important;
+            cursor: not-allowed !important;
+            box-shadow: none !important;
         }}
         div[data-testid="stDownloadButton"] button {{
-            background-color: color-mix(in srgb, {c['success']} 14%, transparent);
-            color: color-mix(in srgb, #86EFAC 45%, {c['success']});
+            background-color: color-mix(in srgb, {c['success']} 12%, transparent);
+            color: {c['success']};
             border: 1px solid color-mix(in srgb, {c['success']} 38%, transparent);
             border-radius: 8px;
             font-weight: 600;
             font-size: 0.875rem;
-            min-height: 38px;
+            min-height: 40px;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
         }}
         div[data-testid="stDownloadButton"] button:hover {{
-            background-color: color-mix(in srgb, {c['success']} 22%, transparent);
+            background-color: color-mix(in srgb, {c['success']} 20%, transparent);
             border-color: {c['success']};
         }}
+
+        /* Input fields, textareas & select boxes */
+        div[data-testid="stTextInput"] div[data-baseweb="input"],
+        div[data-testid="stNumberInput"] div[data-baseweb="input"],
+        div[data-testid="stDateInput"] div[data-baseweb="input"],
+        div[data-testid="stTextArea"] div[data-baseweb="textarea"],
+        div[data-testid="stSelectbox"] div[data-baseweb="select"] > div,
+        div[data-testid="stMultiSelect"] div[data-baseweb="select"] > div {{
+            border-radius: 8px !important;
+            border-color: color-mix(in srgb, currentColor 18%, transparent) !important;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+        }}
+        div[data-testid="stTextInput"] div[data-baseweb="input"]:focus-within,
+        div[data-testid="stNumberInput"] div[data-baseweb="input"]:focus-within,
+        div[data-testid="stTextArea"] div[data-baseweb="textarea"]:focus-within,
+        div[data-testid="stSelectbox"] div[data-baseweb="select"] > div:focus-within,
+        div[data-testid="stMultiSelect"] div[data-baseweb="select"] > div:focus-within {{
+            border-color: {c['accent']} !important;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14) !important;
+        }}
+
+        /* Card containers, expanders & data tables */
         div[data-testid="stVerticalBlockBorderWrapper"] {{
-            border-color: color-mix(in srgb, currentColor 14%, transparent) !important;
-            border-radius: 10px;
+            background-color: var(--secondary-background-color, {c['surface']});
+            border-color: color-mix(in srgb, currentColor 12%, transparent) !important;
+            border-radius: 12px !important;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+        }}
+        div[data-testid="stExpander"] details {{
+            border-radius: 10px !important;
+            border-color: color-mix(in srgb, currentColor 13%, transparent) !important;
+            background-color: var(--secondary-background-color, {c['surface']});
         }}
         div[data-testid="stDataFrame"] {{
-            border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
-            border-radius: 8px;
+            border: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+            border-radius: 10px;
             overflow: hidden;
         }}
-        /* Allow tab lists to wrap cleanly on tablet/mobile instead of clipping behind scroll arrows */
+
+        /* Clean blue active tabs & full mobile/tablet wrapping without clipping chevrons (React Aria + BaseWeb) */
+        div[data-testid="stTabs"] [role="tablist"],
         div[data-testid="stTabs"] [data-baseweb="tab-list"] {{
             flex-wrap: wrap !important;
-            gap: 0.25rem 0.9rem !important;
+            overflow: visible !important;
+            max-width: 100% !important;
+            width: 100% !important;
+            height: auto !important;
+            gap: 0.25rem 1.05rem !important;
+            border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent) !important;
+            padding-bottom: 0.15rem;
+        }}
+        div[data-testid="stTabs"] [data-testid="stTab"],
+        div[data-testid="stTabs"] [data-baseweb="tab"] {{
+            flex: 0 0 auto !important;
+            font-weight: 500 !important;
+            font-size: 0.88rem !important;
+            padding: 0.45rem 0.2rem !important;
+            color: color-mix(in srgb, currentColor 70%, transparent) !important;
+            white-space: nowrap !important;
+        }}
+        div[data-testid="stTabs"] [data-testid="stTab"][aria-selected="true"],
+        div[data-testid="stTabs"] [data-baseweb="tab"][aria-selected="true"] {{
+            color: {c['accent']} !important;
+            font-weight: 600 !important;
+            border-bottom: 2px solid {c['accent']} !important;
+        }}
+        div[data-testid="stTabs"] .react-aria-SelectionIndicator,
+        div[data-testid="stTabs"] [data-baseweb="tab-highlight"] {{
+            background-color: {c['accent']} !important;
+            display: none !important;
+        }}
+        div[data-testid="stTabs"] > div > button:not([role="tab"]),
+        div[data-testid="stTabs"] > div > div > button:not([role="tab"]),
+        div[data-testid="stTabs"] button[aria-label*="scroll"] {{
+            display: none !important;
         }}
 
         /* Responsive header & layout breakpoints across Desktop, Tablet, and Mobile */
@@ -628,25 +760,41 @@ def inject_global_css(
             [data-testid="stMainBlockContainer"] {{
                 padding-left: 0.85rem !important;
                 padding-right: 0.85rem !important;
-                padding-top: 3.55rem !important;
+                padding-top: 2.85rem !important;
             }}
             .mm-topbar {{
                 grid-template-columns: 1fr;
                 grid-template-rows: auto auto auto;
-                padding: 0.7rem 0.85rem;
+                padding: 0.75rem 0.9rem;
             }}
             .mm-topbar-right {{
                 justify-self: start;
                 justify-content: flex-start;
             }}
+            .mm-kpi-card {{
+                min-height: 98px;
+            }}
             .mm-kpi-value {{
                 font-size: 1.32rem;
             }}
+            div[data-testid="stTabs"] [role="tablist"],
+            div[data-testid="stTabs"] [data-baseweb="tab-list"] {{
+                gap: 0.15rem 0.75rem !important;
+            }}
         }}
         </style>
-        """,
-        unsafe_allow_html=True,
-    )
+        """
+
+
+def inject_global_css(
+    *,
+    nav_icon_names: list[str] | None = None,
+    group_starts: list[int] | None = None,
+) -> None:
+    """Inject adaptive Light/Dark SaaS CSS across Login, User, and Admin panels."""
+    nav_key = tuple(nav_icon_names) if nav_icon_names else None
+    group_key = tuple(group_starts) if group_starts else None
+    st.markdown(_build_global_css_markup(nav_key, group_key), unsafe_allow_html=True)
 
 
 def render_page_header(title: str, subtitle: str, badge: tuple[str, str] | None = None) -> None:
@@ -750,15 +898,19 @@ def badge_html(label: str, tone: str = "neutral") -> str:
     return f'<span class="mm-badge mm-badge-{html.escape(tone)}">{html.escape(label)}</span>'
 
 
-def style_chart(chart: alt.Chart, *, height: int | None = None) -> alt.Chart:
+def style_chart(chart: Any, *, height: int | None = None) -> alt.Chart:
     """Apply clean typography, subtle grid opacity, and theme-adaptive styling to Altair charts."""
     styled = (
-        chart.configure_view(strokeWidth=0)
+        chart.configure(background="transparent")
+        .configure_view(strokeWidth=0, fill="transparent")
         .configure_axis(
-            gridOpacity=0.18,
+            gridOpacity=0.22,
+            domainOpacity=0.28,
+            tickOpacity=0.28,
             labelFontSize=11,
             titleFontSize=12,
             titleFontWeight=600,
+            titlePadding=8,
             labelFont="Inter, sans-serif",
             titleFont="Inter, sans-serif",
         )
