@@ -1,0 +1,81 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Testing, linting & coverage
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+
+# IDEs & OS
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Large datasets and model weights (preserve READMEs, .gitkeep, and small JSON reports)
+datasets/*
+!datasets/README.md
+!datasets/.gitkeep
+models/*
+!models/README.md
+!models/.gitkeep
+!models/evaluation_report.json
+!models/evaluation_report_v2.json
+!models/benchmark_results.json
+
+# Local SQLite DBs, backups, browser profiles, and runtime artifacts
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.bak
+logs/
+*.log
+artifacts/
+playwright-report/
+test-results/
+.playwright-mcp/
+chrome_profile*/
+

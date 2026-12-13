@@ -1,0 +1,497 @@
+{
+  "environment": {
+    "python": "3.11.9",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "torch_version": "2.15.0+cpu",
+    "device": "cpu"
+  },
+  "goemotions": {
+    "distilbert": {
+      "model_family": "distilbert",
+      "model_id": "models/distilbert-goemotions-v2",
+      "model_version": "custom",
+      "model_size_mb": 1023.21,
+      "is_multi_label_head": true,
+      "evaluated_labels": [
+        "anger",
+        "disgust",
+        "fear",
+        "joy",
+        "sadness",
+        "surprise",
+        "neutral"
+      ],
+      "num_samples": 500,
+      "threshold": 0.3,
+      "macro_f1": 0.483,
+      "micro_f1": 0.5763,
+      "macro_precision": 0.3613,
+      "macro_recall": 0.797,
+      "exact_match_accuracy": 0.27,
+      "inference_total_seconds": 12.098,
+      "latency_ms_per_entry": 24.2,
+      "per_class": {
+        "anger": {
+          "precision": 0.3547,
+          "recall": 0.8472,
+          "f1": 0.5,
+          "support": 72
+        },
+        "disgust": {
+          "precision": 0.1724,
+          "recall": 0.7692,
+          "f1": 0.2817,
+          "support": 13
+        },
+        "fear": {
+          "precision": 0.2368,
+          "recall": 0.6923,
+          "f1": 0.3529,
+          "support": 13
+        },
+        "joy": {
+          "precision": 0.5968,
+          "recall": 0.8506,
+          "f1": 0.7014,
+          "support": 174
+        },
+        "sadness": {
+          "precision": 0.2477,
+          "recall": 0.7941,
+          "f1": 0.3776,
+          "support": 34
+        },
+        "surprise": {
+          "precision": 0.3643,
+          "recall": 0.7846,
+          "f1": 0.4976,
+          "support": 65
+        },
+        "neutral": {
+          "precision": 0.5564,
+          "recall": 0.8407,
+          "f1": 0.6696,
+          "support": 182
+        }
+      },
+      "sample_error_cases": [
+        {
+          "text": "I\u2019m really sorry about your situation :( Although I love the names Sapphira, Cirilla, and Scarlett!",
+          "true_labels": [
+            "sadness"
+          ],
+          "predicted_labels": [
+            "joy",
+            "sadness"
+          ]
+        },
+        {
+          "text": "It's wonderful because it's awful. At not with.",
+          "true_labels": [
+            "joy"
+          ],
+          "predicted_labels": [
+            "anger",
+            "disgust",
+            "fear",
+            "joy",
+            "sadness"
+          ]
+        },
+        {
+          "text": "I didn't know that, thank you for teaching me something today!",
+          "true_labels": [
+            "joy"
+          ],
+          "predicted_labels": [
+            "joy",
+            "surprise"
+          ]
+        },
+        {
+          "text": "They got bored from haunting earth for thousands of years and ultimately moved on to the afterlife.",
+          "true_labels": [
+            "neutral"
+          ],
+          "predicted_labels": [
+            "sadness",
+            "neutral"
+          ]
+        },
+        {
+          "text": "I\u2019m sorry to hear that friend :(. It\u2019s for the best most likely if she didn\u2019t accept you for who you are",
+          "true_labels": [
+            "sadness"
+          ],
+          "predicted_labels": [
+            "joy",
+            "sadness"
+          ]
+        },
+        {
+          "text": "Girlfriend weak as well, that jump was pathetic.",
+          "true_labels": [
+            "sadness"
+          ],
+          "predicted_labels": [
+            "anger",
+            "disgust",
+            "fear",
+            "sadness"
+          ]
+        },
+        {
+          "text": "[NAME] has towed the line of the Dark Side. He wouldn't cross it by doing something like this.",
+          "true_labels": [
+            "anger"
+          ],
+          "predicted_labels": [
+            "anger",
+            "neutral"
+          ]
+        },
+        {
+          "text": "Translation }}} I wish I could afford it.",
+          "true_labels": [
+            "joy"
+          ],
+          "predicted_labels": [
+            "joy",
+            "neutral"
+          ]
+        },
+        {
+          "text": "I've also heard that intriguing but also kinda scary",
+          "true_labels": [
+            "fear"
+          ],
+          "predicted_labels": [
+            "disgust",
+            "fear",
+            "joy",
+            "sadness",
+            "surprise"
+          ]
+        },
+        {
+          "text": "I never wanted to punch osap harder after seeing that However not too hardly I cant afford them taking everything away",
+          "true_labels": [
+            "anger"
+          ],
+          "predicted_labels": [
+            "anger",
+            "sadness",
+            "neutral"
+          ]
+        }
+      ]
+    },
+    "bert": {
+      "model_family": "bert",
+      "model_id": "bhadresh-savani/bert-base-uncased-emotion",
+      "model_version": "pretrained-hf",
+      "model_size_mb": null,
+      "is_multi_label_head": false,
+      "evaluated_labels": [
+        "anger",
+        "fear",
+        "joy",
+        "sadness",
+        "surprise"
+      ],
+      "num_samples": 500,
+      "threshold": 0.3,
+      "macro_f1": 0.3286,
+      "micro_f1": 0.4526,
+      "macro_precision": 0.3006,
+      "macro_recall": 0.467,
+      "exact_match_accuracy": 0.332,
+      "inference_total_seconds": 24.09,
+      "latency_ms_per_entry": 48.18,
+      "per_class": {
+        "anger": {
+          "precision": 0.2562,
+          "recall": 0.5694,
+          "f1": 0.3534,
+          "support": 72
+        },
+        "fear": {
+          "precision": 0.1389,
+          "recall": 0.3846,
+          "f1": 0.2041,
+          "support": 13
+        },
+        "joy": {
+          "precision": 0.4963,
+          "recall": 0.7759,
+          "f1": 0.6054,
+          "support": 174
+        },
+        "sadness": {
+          "precision": 0.3115,
+          "recall": 0.5588,
+          "f1": 0.4,
+          "support": 34
+        },
+        "surprise": {
+          "precision": 0.3,
+          "recall": 0.0462,
+          "f1": 0.08,
+          "support": 65
+        }
+      },
+      "sample_error_cases": [
+        {
+          "text": "They got bored from haunting earth for thousands of years and ultimately moved on to the afterlife.",
+          "true_labels": [],
+          "predicted_labels": [
+            "anger"
+          ]
+        },
+        {
+          "text": "I\u2019m sorry to hear that friend :(. It\u2019s for the best most likely if she didn\u2019t accept you for who you are",
+          "true_labels": [
+            "sadness"
+          ],
+          "predicted_labels": [
+            "joy",
+            "sadness"
+          ]
+        },
+        {
+          "text": "Lol! But I love your last name though. XD",
+          "true_labels": [
+            "joy"
+          ],
+          "predicted_labels": []
+        },
+        {
+          "text": "It's great that you're a recovering addict, that's cool. Have you ever tried DMT?",
+          "true_labels": [
+            "joy",
+            "surprise"
+          ],
+          "predicted_labels": [
+            "joy"
+          ]
+        },
+        {
+          "text": "I've also heard that intriguing but also kinda scary",
+          "true_labels": [
+            "fear"
+          ],
+          "predicted_labels": [
+            "joy",
+            "surprise"
+          ]
+        },
+        {
+          "text": "The thought of shooting anything at asylum seekers is appalling.",
+          "true_labels": [
+            "fear"
+          ],
+          "predicted_labels": [
+            "anger"
+          ]
+        },
+        {
+          "text": "Triggered:: Welp guess it's time for me to re-up lol",
+          "true_labels": [
+            "joy"
+          ],
+          "predicted_labels": [
+            "anger",
+            "joy"
+          ]
+        },
+        {
+          "text": "I'm autistic and I'd appreciate if you remove that comment. Thanks.",
+          "true_labels": [
+            "joy"
+          ],
+          "predicted_labels": [
+            "fear",
+            "sadness"
+          ]
+        },
+        {
+          "text": "I know you're joking, but there are people here either stupid or desperate enough to believe and perpetuate such idiocy.",
+          "true_labels": [
+            "joy"
+          ],
+          "predicted_labels": [
+            "anger",
+            "fear"
+          ]
+        },
+        {
+          "text": "May regret asking but foid ?",
+          "true_labels": [
+            "sadness"
+          ],
+          "predicted_labels": [
+            "anger"
+          ]
+        }
+      ]
+    }
+  },
+  "semeval_binary": {
+    "status": "evaluated",
+    "num_samples": 500,
+    "vader_polarity_accuracy": 0.812,
+    "vader_macro_f1": 0.8119,
+    "vader_confusion_matrix": [
+      [
+        198,
+        71
+      ],
+      [
+        23,
+        208
+      ]
+    ],
+    "models": {
+      "distilbert": {
+        "polarity_accuracy": 0.82,
+        "macro_f1": 0.8193,
+        "confusion_matrix": [
+          [
+            220,
+            49
+          ],
+          [
+            41,
+            190
+          ]
+        ],
+        "elapsed_seconds": 11.905
+      },
+      "bert": {
+        "polarity_accuracy": 0.832,
+        "macro_f1": 0.8307,
+        "confusion_matrix": [
+          [
+            230,
+            39
+          ],
+          [
+            45,
+            186
+          ]
+        ],
+        "elapsed_seconds": 26.267
+      }
+    }
+  },
+  "isear": {
+    "distilbert": {
+      "status": "evaluated",
+      "model_family": "distilbert",
+      "num_samples": 500,
+      "accuracy": 0.21,
+      "macro_f1": 0.2379,
+      "classification_report": {
+        "anger": {
+          "precision": 0.5,
+          "recall": 0.2727272727272727,
+          "f1-score": 0.35294117647058826,
+          "support": 99.0
+        },
+        "disgust": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 98.0
+        },
+        "fear": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 109.0
+        },
+        "joy": {
+          "precision": 0.8222222222222222,
+          "recall": 0.38144329896907214,
+          "f1-score": 0.5211267605633803,
+          "support": 97.0
+        },
+        "sadness": {
+          "precision": 0.25153374233128833,
+          "recall": 0.422680412371134,
+          "f1-score": 0.3153846153846154,
+          "support": 97.0
+        },
+        "micro avg": {
+          "precision": 0.40076335877862596,
+          "recall": 0.21,
+          "f1-score": 0.2755905511811024,
+          "support": 500.0
+        },
+        "macro avg": {
+          "precision": 0.31475119291070214,
+          "recall": 0.21537019681349578,
+          "f1-score": 0.2378905104837168,
+          "support": 500.0
+        },
+        "weighted avg": {
+          "precision": 0.307308657123381,
+          "recall": 0.21,
+          "f1-score": 0.23216555987508763,
+          "support": 500.0
+        }
+      }
+    },
+    "bert": {
+      "status": "evaluated",
+      "model_family": "bert",
+      "num_samples": 402,
+      "accuracy": 0.6866,
+      "macro_f1": 0.6899,
+      "classification_report": {
+        "anger": {
+          "precision": 0.5789473684210527,
+          "recall": 0.7777777777777778,
+          "f1-score": 0.6637931034482759,
+          "support": 99.0
+        },
+        "fear": {
+          "precision": 0.7657657657657657,
+          "recall": 0.7798165137614679,
+          "f1-score": 0.7727272727272727,
+          "support": 109.0
+        },
+        "joy": {
+          "precision": 0.8205128205128205,
+          "recall": 0.6597938144329897,
+          "f1-score": 0.7314285714285714,
+          "support": 97.0
+        },
+        "sadness": {
+          "precision": 0.6944444444444444,
+          "recall": 0.5154639175257731,
+          "f1-score": 0.591715976331361,
+          "support": 97.0
+        },
+        "micro avg": {
+          "precision": 0.700507614213198,
+          "recall": 0.6865671641791045,
+          "f1-score": 0.6934673366834171,
+          "support": 402.0
+        },
+        "macro avg": {
+          "precision": 0.7149175997860209,
+          "recall": 0.6832130058745021,
+          "f1-score": 0.6899162309838702,
+          "support": 402.0
+        },
+        "weighted avg": {
+          "precision": 0.7157589866741477,
+          "recall": 0.6865671641791045,
+          "f1-score": 0.692258236570561,
+          "support": 402.0
+        }
+      }
+    }
+  }
+}

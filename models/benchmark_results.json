@@ -1,0 +1,33 @@
+{
+  "environment": {
+    "python": "3.11.9",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "cpu_count": 12,
+    "torch_version": "2.15.0+cpu",
+    "device": "cpu",
+    "settings_model_name": "distilbert"
+  },
+  "pipeline_batch": {
+    "entry_count": 500,
+    "model_name": "distilbert",
+    "batch_size": 32,
+    "preprocessing_seconds": 3.7535,
+    "vader_seconds": 0.0774,
+    "transformer_batch_seconds": 4.7885,
+    "total_pipeline_seconds": 8.6195,
+    "entries_per_second": 58.01,
+    "target_500_under_120s_met": true,
+    "memory_rss_before_mb": 416.36,
+    "memory_rss_after_mb": 863.96
+  },
+  "api_single_request": {
+    "num_requests": 25,
+    "model_name": "distilbert",
+    "p50_ms": 55.06,
+    "p95_ms": 60.16,
+    "mean_ms": 54.59,
+    "min_ms": 46.85,
+    "max_ms": 61.93,
+    "target_p95_under_500ms_met": true
+  }
+}

@@ -1,0 +1,52 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: moodmentor-postgres
+    environment:
+      POSTGRES_USER: moodmentor
+      POSTGRES_PASSWORD: moodmentor_dev_password
+      POSTGRES_DB: moodmentor
+    ports:
+      - "5432:5432"
+    volumes:
+      - moodmentor_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U moodmentor -d moodmentor"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    container_name: moodmentor-api
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://moodmentor:moodmentor_dev_password@postgres:5432/moodmentor
+      API_HOST: 0.0.0.0
+      API_PORT: 8000
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: >
+      sh -c "alembic upgrade head && uvicorn moodmentor.api.main:app --host 0.0.0.0 --port 8000"
+
+  dashboard:
+    build: .
+    container_name: moodmentor-dashboard
+    env_file:
+      - .env
+    environment:
+      API_BASE_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+    command: >
+      streamlit run src/moodmentor/dashboard/app.py --server.address 0.0.0.0 --server.port 8501
+
+volumes:
+  moodmentor_pgdata:
+
