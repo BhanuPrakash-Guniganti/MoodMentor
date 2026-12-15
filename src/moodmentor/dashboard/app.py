@@ -23,7 +23,6 @@ from moodmentor.dashboard.navigation import (
 from moodmentor.dashboard.styles import (
     badge_html,
     inject_global_css,
-    render_disclaimer_banner,
     render_empty_state,
     render_info_banner,
     render_kpi_card,
@@ -171,123 +170,120 @@ def _render_auth_screen(client: MoodMentorApiClient) -> None:
         public_badge="Demo Mode Active" if demo_enabled else "Secure Sign-In",
     )
 
-    _, center_col, _ = st.columns([0.45, 3.1, 0.45])
-    with center_col:
-        st.title("Sign in to MoodMentor")
-        st.caption(
-            "Emotional Tone Analysis and Well-Being Decision-Support Platform. "
-            "Sign in or create a private workspace account."
-        )
-        render_disclaimer_banner()
-        auth_notice = st.session_state.pop("auth_notice", None)
-        if auth_notice:
-            st.success(auth_notice)
+    st.title("Sign in to MoodMentor")
+    st.caption(
+        "Emotional Tone Analysis and Well-Being Platform. "
+        "Sign in or create a private workspace account."
+    )
+    auth_notice = st.session_state.pop("auth_notice", None)
+    if auth_notice:
+        st.success(auth_notice)
 
-        with st.container(border=True):
-            if demo_enabled:
-                tab_user_login, tab_admin_login, tab_register, tab_m1_preview = st.tabs(
-                    ["User Login", "Admin Login", "Create Account", "Offline M1 Baseline Preview"]
-                )
-            else:
-                tab_user_login, tab_admin_login, tab_register = st.tabs(
-                    ["User Login", "Admin Login", "Create Account"]
-                )
-                tab_m1_preview = None
+    with st.container(border=True):
+        if demo_enabled:
+            tab_user_login, tab_admin_login, tab_register, tab_m1_preview = st.tabs(
+                ["User Login", "Admin Login", "Create Account", "Offline M1 Baseline Preview"]
+            )
+        else:
+            tab_user_login, tab_admin_login, tab_register = st.tabs(
+                ["User Login", "Admin Login", "Create Account"]
+            )
+            tab_m1_preview = None
 
-            with tab_user_login:
-                render_info_banner(
-                    "User Workspace",
-                    "Sign in to analyze written entries, inspect trends, and manage optional suggestions.",
-                    tone="blue",
+        with tab_user_login:
+            render_info_banner(
+                "User Workspace",
+                "Sign in to analyze written entries, inspect trends, and manage optional suggestions.",
+                tone="blue",
+            )
+            with st.form("user_login_form"):
+                email = st.text_input("Email", placeholder="name@example.com")
+                password = st.text_input(
+                    "Password",
+                    type="password",
+                    help="Use the eye icon on the right to toggle password visibility.",
                 )
-                with st.form("user_login_form"):
-                    email = st.text_input("Email", placeholder="name@example.com")
-                    password = st.text_input(
-                        "Password",
-                        type="password",
-                        help="Use the eye icon on the right to toggle password visibility.",
-                    )
-                    submitted = st.form_submit_button("User Log In", type="primary")
-                if submitted:
-                    _perform_login(
-                        client,
-                        email=email,
-                        password=password,
-                        require_admin_portal=False,
-                    )
-
-            with tab_admin_login:
-                render_info_banner(
-                    "Administrator Console",
-                    "Restricted to administrator accounts provisioned via moodmentor create-admin. "
-                    "Permissions are verified server-side.",
-                    tone="navy",
+                submitted = st.form_submit_button("User Log In", type="primary")
+            if submitted:
+                _perform_login(
+                    client,
+                    email=email,
+                    password=password,
+                    require_admin_portal=False,
                 )
-                with st.form("admin_login_form"):
-                    admin_email = st.text_input("Admin Email", placeholder="admin@example.com")
-                    admin_password = st.text_input(
-                        "Admin Password",
-                        type="password",
-                        help="Use the eye icon on the right to toggle password visibility.",
-                    )
-                    admin_submitted = st.form_submit_button("Admin Log In", type="primary")
-                if admin_submitted:
-                    _perform_login(
-                        client,
-                        email=admin_email,
-                        password=admin_password,
-                        require_admin_portal=True,
-                    )
 
-            with tab_register:
-                st.caption(
-                    "Public registration provisions a standard User account only. "
-                    "Use the eye toggle in the password field to verify characters."
+        with tab_admin_login:
+            render_info_banner(
+                "Administrator Console",
+                "Restricted to administrator accounts provisioned via moodmentor create-admin. "
+                "Permissions are verified server-side.",
+                tone="navy",
+            )
+            with st.form("admin_login_form"):
+                admin_email = st.text_input("Admin Email", placeholder="admin@example.com")
+                admin_password = st.text_input(
+                    "Admin Password",
+                    type="password",
+                    help="Use the eye icon on the right to toggle password visibility.",
                 )
-                with st.form("register_form"):
-                    reg_email = st.text_input("Email address", placeholder="name@example.com")
-                    reg_password = st.text_input("Password (min 8 chars)", type="password")
-                    st.markdown("**Privacy & Consent Settings**")
-                    consent_analytics = st.checkbox(
-                        "Save my sentiment & emotion analysis history (no raw text unless enabled below)",
-                        value=True,
-                    )
-                    consent_store_text = st.checkbox(
-                        "Store my original journal text in my private history (optional)",
-                        value=False,
-                    )
-                    reg_submit = st.form_submit_button("Create Account", type="primary")
+                admin_submitted = st.form_submit_button("Admin Log In", type="primary")
+            if admin_submitted:
+                _perform_login(
+                    client,
+                    email=admin_email,
+                    password=admin_password,
+                    require_admin_portal=True,
+                )
 
-                if reg_submit:
-                    try:
-                        with st.spinner("Creating account..."):
-                            client.register(
-                                reg_email,
-                                reg_password,
-                                consent_store_text=consent_store_text,
-                                consent_analytics=consent_analytics,
+        with tab_register:
+            st.caption(
+                "Public registration provisions a standard User account only. "
+                "Use the eye toggle in the password field to verify characters."
+            )
+            with st.form("register_form"):
+                reg_email = st.text_input("Email address", placeholder="name@example.com")
+                reg_password = st.text_input("Password (min 8 chars)", type="password")
+                st.markdown("**Privacy & Consent Settings**")
+                consent_analytics = st.checkbox(
+                    "Save my sentiment & emotion analysis history (no raw text unless enabled below)",
+                    value=True,
+                )
+                consent_store_text = st.checkbox(
+                    "Store my original journal text in my private history (optional)",
+                    value=False,
+                )
+                reg_submit = st.form_submit_button("Create Account", type="primary")
+
+            if reg_submit:
+                try:
+                    with st.spinner("Creating account..."):
+                        client.register(
+                            reg_email,
+                            reg_password,
+                            consent_store_text=consent_store_text,
+                            consent_analytics=consent_analytics,
+                        )
+                        token_data = client.login(reg_email, reg_password)
+                        st.session_state["auth_token"] = token_data["access_token"]
+                        user_profile = token_data.get("user")
+                        if user_profile is None:
+                            authed = MoodMentorApiClient(
+                                get_settings().api_base_url, token=token_data["access_token"]
                             )
-                            token_data = client.login(reg_email, reg_password)
-                            st.session_state["auth_token"] = token_data["access_token"]
-                            user_profile = token_data.get("user")
-                            if user_profile is None:
-                                authed = MoodMentorApiClient(
-                                    get_settings().api_base_url, token=token_data["access_token"]
-                                )
-                                user_profile = authed.me()
-                            st.session_state["current_user"] = user_profile
-                        st.success("Account created and signed in.")
-                        st.rerun()
-                    except ApiClientError as exc:
-                        st.error(exc.message)
+                            user_profile = authed.me()
+                        st.session_state["current_user"] = user_profile
+                    st.success("Account created and signed in.")
+                    st.rerun()
+                except ApiClientError as exc:
+                    st.error(exc.message)
 
-            if tab_m1_preview is not None:
-                with tab_m1_preview:
-                    st.info(
-                        "Local Baseline Preview: Runs NLTK/spaCy preprocessing and VADER polarity "
-                        "without saving history or calling authenticated API routes."
-                    )
-                    _render_m1_local_analyzer()
+        if tab_m1_preview is not None:
+            with tab_m1_preview:
+                st.info(
+                    "Local Baseline Preview: Runs NLTK/spaCy preprocessing and VADER polarity "
+                    "without saving history or calling authenticated API routes."
+                )
+                _render_m1_local_analyzer()
 
 
 def _render_m1_local_analyzer() -> None:
@@ -446,7 +442,6 @@ def _render_main_dashboard(client: MoodMentorApiClient) -> None:
         "Review recent emotional tone predictions, sentiment polarity balance, and feedback acceptance metrics.",
         badge=("Personal Workspace", "navy"),
     )
-    render_disclaimer_banner()
 
     try:
         with st.spinner("Loading workspace analytics..."):
@@ -542,7 +537,6 @@ def _render_analyze_page(client: MoodMentorApiClient, user: dict[str, Any]) -> N
         "Analyze reflections, TXT documents, or CSV batches using VADER sentiment and DistilBERT/BERT classifiers.",
         badge=("Inference Engine", "blue"),
     )
-    render_disclaimer_banner()
 
     with st.container(border=True):
         col_model, col_save = st.columns([1, 2])
@@ -719,7 +713,6 @@ def _render_recommendations_page(client: MoodMentorApiClient) -> None:
         "Optional, non-diagnostic practices aligned with your emotional tone history and preferences.",
         badge=("Decision Support", "navy"),
     )
-    render_disclaimer_banner()
     try:
         with st.spinner("Loading recommendations..."):
             data = cached_api_get(client, "/recommend", params={"limit": 30})
@@ -880,7 +873,6 @@ def _render_trends_page(client: MoodMentorApiClient) -> None:
         "Track sentiment polarity and cumulative emotion frequency over configurable date windows.",
         badge=("Analytics", "navy"),
     )
-    render_disclaimer_banner()
 
     with st.container(border=True):
         preset = st.selectbox(
@@ -1186,7 +1178,7 @@ def main() -> None:
     client = _get_api_client()
 
     if not st.session_state.get("auth_token"):
-        inject_global_css()
+        inject_global_css(max_width_px=960)
         _render_auth_screen(client)
         return
 
@@ -1216,7 +1208,6 @@ def main() -> None:
         radio_key="user_nav_radio",
         logout_button_key="user_sidebar_logout_btn",
         on_logout=lambda: _perform_user_logout(client),
-        footer_note="Decision-support tool only; not medical care.",
     )
 
     render_top_navbar(

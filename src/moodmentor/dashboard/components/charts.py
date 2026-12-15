@@ -10,7 +10,6 @@ import pandas as pd
 from moodmentor.dashboard.styles import (
     MOODMENTOR_COLORS,
     inject_global_css,
-    render_disclaimer_banner,
     style_chart,
 )
 
@@ -46,7 +45,6 @@ __all__ = [
     "build_sentiment_chart",
     "build_timeline_chart",
     "inject_custom_css",
-    "render_disclaimer_banner",
 ]
 
 

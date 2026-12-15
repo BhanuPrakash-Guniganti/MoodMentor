@@ -93,6 +93,7 @@ def _build_nav_icon_css(
 def _build_global_css_markup(
     nav_icons_key: tuple[str, ...] | None,
     group_starts_key: tuple[int, ...] | None,
+    max_width_px: int = 1360,
 ) -> str:
     """Build and cache the adaptive Light/Dark SaaS <style> block once per navigation shape."""
     c = MOODMENTOR_COLORS
@@ -113,7 +114,9 @@ def _build_global_css_markup(
         [data-testid="stMainBlockContainer"] {{
             padding-top: 3.1rem !important;
             padding-bottom: 2.5rem !important;
-            max-width: 1360px !important;
+            max-width: {max_width_px}px !important;
+            margin-left: auto !important;
+            margin-right: auto !important;
         }}
         h1 {{
             font-size: 1.45rem !important;
@@ -137,6 +140,8 @@ def _build_global_css_markup(
 
         /* Shared 3-zone top application bar (theme-adaptive, unclipped) */
         .mm-topbar {{
+            width: 100%;
+            box-sizing: border-box;
             background: color-mix(in srgb, {c['primary']} 4%, var(--secondary-background-color, {c['surface']}));
             border: 1px solid color-mix(in srgb, currentColor 13%, transparent);
             border-top: 3px solid {c['accent']};
@@ -522,16 +527,6 @@ def _build_global_css_markup(
             color: inherit;
             margin-bottom: 0.85rem;
         }}
-        .mm-disclaimer {{
-            background-color: color-mix(in srgb, {c['warning']} 11%, transparent);
-            border: 1px solid color-mix(in srgb, {c['warning']} 32%, transparent);
-            border-left: 3px solid {c['warning']};
-            padding: 0.68rem 0.95rem;
-            border-radius: 8px;
-            font-size: 0.83rem;
-            color: inherit;
-            margin-bottom: 0.95rem;
-        }}
         .mm-badge {{
             display: inline-block;
             padding: 0.16rem 0.52rem;
@@ -771,6 +766,10 @@ def _build_global_css_markup(
                 justify-self: start;
                 justify-content: flex-start;
             }}
+            .mm-breadcrumb,
+            .mm-topbar-page {{
+                white-space: normal;
+            }}
             .mm-kpi-card {{
                 min-height: 98px;
             }}
@@ -790,11 +789,15 @@ def inject_global_css(
     *,
     nav_icon_names: list[str] | None = None,
     group_starts: list[int] | None = None,
+    max_width_px: int = 1360,
 ) -> None:
     """Inject adaptive Light/Dark SaaS CSS across Login, User, and Admin panels."""
     nav_key = tuple(nav_icon_names) if nav_icon_names else None
     group_key = tuple(group_starts) if group_starts else None
-    st.markdown(_build_global_css_markup(nav_key, group_key), unsafe_allow_html=True)
+    st.markdown(
+        _build_global_css_markup(nav_key, group_key, max_width_px=max_width_px),
+        unsafe_allow_html=True,
+    )
 
 
 def render_page_header(title: str, subtitle: str, badge: tuple[str, str] | None = None) -> None:
@@ -852,18 +855,6 @@ def render_kpi_card(
             {sub_html}
         </div>
         """,
-        unsafe_allow_html=True,
-    )
-
-
-def render_disclaimer_banner() -> None:
-    """Render the mandatory non-diagnostic decision-support notice."""
-    st.markdown(
-        '<div class="mm-disclaimer">'
-        "<strong>Decision-Support Notice:</strong> MoodMentor provides statistical "
-        "estimates of emotional tone from text. It is <strong>not</strong> a medical diagnosis, "
-        "mental-health assessment, or substitute for professional care."
-        "</div>",
         unsafe_allow_html=True,
     )
 
